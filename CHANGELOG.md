@@ -110,6 +110,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     fallback bucket-key contract that CodeRabbit caught in review.
 
 ### Changed
+- **`embodied-ai-schemas` is now a declared dependency** (`>=0.74.0,<1.0.0`, in
+  `pyproject.toml` and `requirements.txt`; schemas #5). The hardware recommender
+  (`codebase/recommender.py`), the `hw_explorer` specialist and the architecture tools
+  import its `Registry`, but the package was never declared. Without it, the recommender
+  silently returned no hardware, `hw_explorer` scored only its built-in catalog, and the
+  architecture tools answered with an "embodied-schemas not installed" error. With the
+  dependency declared, a plain install gives all three the schemas' catalog. Two `hw_explorer` tests assumed the built-in catalog,
+  where every entry has a cost; they now pin it, and a new test checks that the registry's
+  entries become candidates.
 - **Both design loops now flow through the unified `DesignState`** (Loop
   Convergence Phase 1, 2026-07-14):
   - S2a (#205/#220): `graphs/optimization_loop.py` — the MOO loop nodes

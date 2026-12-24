@@ -126,7 +126,18 @@ class TestHWExplorer:
         assert all("score" in c for c in candidates)
         assert all("rank" in c for c in candidates)
 
-    def test_constraint_verdicts(self, drone_state):
+    @pytest.fixture()
+    def fallback_catalog(self, monkeypatch):
+        """Score the built-in fallback catalog, whose entries all carry a cost.
+
+        With embodied-ai-schemas installed, ``hw_explorer`` scores the registry's entries instead,
+        and not every one has a published cost.
+        """
+        monkeypatch.setattr(
+            "embodied_ai_architect.graphs.specialists._load_registry_candidates", list
+        )
+
+    def test_constraint_verdicts(self, drone_state, fallback_catalog):
         drone_state["workload_profile"] = {
             "total_estimated_gflops": 9.2,
             "dominant_op": "convolution",
@@ -141,7 +152,7 @@ class TestHWExplorer:
             assert "power" in verdicts
             assert "cost" in verdicts
 
-    def test_kpu_scores_well_for_low_power(self, drone_state):
+    def test_kpu_scores_well_for_low_power(self, drone_state, fallback_catalog):
         """KPU should score well for <5W drone use case."""
         drone_state["workload_profile"] = {
             "total_estimated_gflops": 9.2,
@@ -155,6 +166,22 @@ class TestHWExplorer:
         assert kpu is not None
         assert kpu["constraint_verdicts"]["power"] == "PASS"
         assert kpu["constraint_verdicts"]["cost"] == "PASS"
+
+    def test_registry_entries_are_candidates(self, drone_state):
+        """With embodied-ai-schemas installed (a declared dependency), the registry feeds the
+        candidates, and the built-in Stillwater KPU is still added."""
+        from embodied_ai_architect.graphs.specialists import _load_registry_candidates
+
+        registry = _load_registry_candidates()
+        assert registry, "embodied-ai-schemas should be installed and its registry load"
+        drone_state["workload_profile"] = {
+            "total_estimated_gflops": 9.2,
+            "dominant_op": "convolution",
+        }
+        result = hw_explorer(make_task("t1", "hw_explorer"), drone_state)
+        names = {c["name"] for c in result["hardware_candidates"]}
+        assert {c["name"] for c in registry} <= names
+        assert "Stillwater KPU" in names
 
     def test_state_updates(self, drone_state):
         drone_state["workload_profile"] = {
