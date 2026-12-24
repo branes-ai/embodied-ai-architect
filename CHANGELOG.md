@@ -119,6 +119,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dependency declared, a plain install gives all three the schemas' catalog. Two `hw_explorer` tests assumed the built-in catalog,
   where every entry has a cost; they now pin it, and a new test checks that the registry's
   entries become candidates.
+- **A set power or cost limit now always gets a verdict.** `_filter_by_constraints` used to skip
+  a candidate with no TDP or cost, and `architecture_composer` treats an empty verdict set as
+  all-PASS. So a registry entry with no published price could be selected as meeting the cost
+  limit. An unknown value now gets `UNKNOWN`, which the composer does not accept as PASS, and
+  a stated 0 counts as known.
 - **Both design loops now flow through the unified `DesignState`** (Loop
   Convergence Phase 1, 2026-07-14):
   - S2a (#205/#220): `graphs/optimization_loop.py` — the MOO loop nodes

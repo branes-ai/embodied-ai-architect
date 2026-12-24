@@ -167,6 +167,24 @@ class TestHWExplorer:
         assert kpu["constraint_verdicts"]["power"] == "PASS"
         assert kpu["constraint_verdicts"]["cost"] == "PASS"
 
+    @pytest.mark.parametrize(
+        "tdp, cost, expected",
+        [
+            (4.0, 20.0, {"power": "PASS", "cost": "PASS"}),
+            (9.0, 99.0, {"power": "FAIL", "cost": "FAIL"}),
+            (None, None, {"power": "UNKNOWN", "cost": "UNKNOWN"}),
+            (0.0, 0.0, {"power": "PASS", "cost": "PASS"}),  # a stated zero is known
+        ],
+    )
+    def test_every_set_constraint_gets_a_verdict(self, drone_state, tdp, cost, expected):
+        from embodied_ai_architect.graphs.soc_state import get_constraints
+        from embodied_ai_architect.graphs.specialists import _filter_by_constraints
+
+        (c,) = _filter_by_constraints(
+            [{"name": "x", "tdp_watts": tdp, "cost_usd": cost}], get_constraints(drone_state)
+        )
+        assert c["constraint_verdicts"] == expected
+
     def test_registry_entries_are_candidates(self, drone_state):
         """With embodied-ai-schemas installed (a declared dependency), the registry feeds the
         candidates, and the built-in Stillwater KPU is still added."""
@@ -225,6 +243,20 @@ class TestArchitectureComposer:
             },
         ]
         return drone_state
+
+    def test_unknown_cost_is_not_selected_as_passing(self, state_with_hw):
+        """A higher-ranked candidate with no published cost must not pass a set cost limit."""
+        from embodied_ai_architect.graphs.soc_state import get_constraints
+        from embodied_ai_architect.graphs.specialists import _filter_by_constraints
+
+        kpu = state_with_hw["hardware_candidates"][0]
+        unpriced = {**kpu, "name": "Unpriced module", "cost_usd": None, "score": 95.0}
+        candidates = _filter_by_constraints([unpriced, {**kpu}], get_constraints(state_with_hw))
+        assert candidates[0]["constraint_verdicts"] == {"power": "PASS", "cost": "UNKNOWN"}
+        state_with_hw["hardware_candidates"] = candidates
+
+        result = architecture_composer(make_task("t1", "architecture_composer"), state_with_hw)
+        assert "Stillwater KPU" in result["selected_architecture"]["primary_compute"]
 
     def test_produces_architecture(self, state_with_hw):
         task = make_task("t1", "architecture_composer")

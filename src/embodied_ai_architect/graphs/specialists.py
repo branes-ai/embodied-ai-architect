@@ -701,15 +701,27 @@ def _score_hardware(
 def _filter_by_constraints(
     candidates: list[dict[str, Any]], constraints: DesignConstraints
 ) -> list[dict[str, Any]]:
-    """Add constraint verdict annotations to candidates."""
+    """Add constraint verdict annotations to candidates.
+
+    A set constraint always gets a verdict. A candidate whose value is unknown (``None``, as for
+    a registry entry with no published cost or TDP) gets ``UNKNOWN``, which is not ``PASS``, so
+    it is never selected as meeting that constraint.
+    """
     for c in candidates:
         verdicts = {}
-        if constraints.max_power_watts and c.get("tdp_watts"):
-            verdicts["power"] = "PASS" if c["tdp_watts"] <= constraints.max_power_watts else "FAIL"
-        if constraints.max_cost_usd and c.get("cost_usd"):
-            verdicts["cost"] = "PASS" if c["cost_usd"] <= constraints.max_cost_usd else "FAIL"
+        if constraints.max_power_watts:
+            verdicts["power"] = _limit_verdict(c.get("tdp_watts"), constraints.max_power_watts)
+        if constraints.max_cost_usd:
+            verdicts["cost"] = _limit_verdict(c.get("cost_usd"), constraints.max_cost_usd)
         c["constraint_verdicts"] = verdicts
     return candidates
+
+
+def _limit_verdict(value: float | None, limit: float) -> str:
+    """PASS / FAIL against an upper limit, or UNKNOWN when the value is not known."""
+    if value is None:
+        return "UNKNOWN"
+    return "PASS" if value <= limit else "FAIL"
 
 
 # ---------------------------------------------------------------------------
