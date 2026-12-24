@@ -122,8 +122,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A set power or cost limit now always gets a verdict.** `_filter_by_constraints` used to skip
   a candidate with no TDP or cost, and `architecture_composer` treats an empty verdict set as
   all-PASS. So a registry entry with no published price could be selected as meeting the cost
-  limit. An unknown value now gets `UNKNOWN`, which the composer does not accept as PASS, and
-  a stated 0 counts as known.
+  limit. An unknown value now gets `UNKNOWN`, which the composer does not accept as PASS. A
+  stated 0 counts as known, and so does a limit of 0: only a limit of `None` is unset.
+  When no candidate passes, the composer still falls back to the best-scored one, but now
+  says so: `selected_architecture` carries `meets_constraints` and the chosen candidate's
+  `constraint_verdicts`, and the summary names the unmet constraints.
 - **Both design loops now flow through the unified `DesignState`** (Loop
   Convergence Phase 1, 2026-07-14):
   - S2a (#205/#220): `graphs/optimization_loop.py` — the MOO loop nodes
