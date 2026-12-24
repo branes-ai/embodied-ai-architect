@@ -110,6 +110,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     fallback bucket-key contract that CodeRabbit caught in review.
 
 ### Changed
+- **`embodied-ai-schemas` is now a declared dependency** (`>=0.74.0,<1.0.0`, in
+  `pyproject.toml` and `requirements.txt`; schemas #5). The hardware recommender
+  (`codebase/recommender.py`), the `hw_explorer` specialist and the architecture tools
+  import its `Registry`, but the package was never declared. Without it, the recommender
+  silently returned no hardware, `hw_explorer` scored only its built-in catalog, and the
+  architecture tools answered with an "embodied-schemas not installed" error. With the
+  dependency declared, a plain install gives all three the schemas' catalog. Two `hw_explorer` tests assumed the built-in catalog,
+  where every entry has a cost; they now pin it, and a new test checks that the registry's
+  entries become candidates.
+- **A set power or cost limit now always gets a verdict.** `_filter_by_constraints` used to skip
+  a candidate with no TDP or cost, and `architecture_composer` treats an empty verdict set as
+  all-PASS. So a registry entry with no published price could be selected as meeting the cost
+  limit. An unknown value now gets `UNKNOWN`, which the composer does not accept as PASS. A
+  stated 0 counts as known, and so does a limit of 0: only a limit of `None` is unset.
+  When no candidate passes, the composer still falls back to the best-scored one, but now
+  says so: `selected_architecture` carries `meets_constraints` and the chosen candidate's
+  `constraint_verdicts`, and the summary names the unmet constraints.
 - **Both design loops now flow through the unified `DesignState`** (Loop
   Convergence Phase 1, 2026-07-14):
   - S2a (#205/#220): `graphs/optimization_loop.py` — the MOO loop nodes

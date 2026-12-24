@@ -126,7 +126,18 @@ class TestHWExplorer:
         assert all("score" in c for c in candidates)
         assert all("rank" in c for c in candidates)
 
-    def test_constraint_verdicts(self, drone_state):
+    @pytest.fixture()
+    def fallback_catalog(self, monkeypatch):
+        """Score the built-in fallback catalog, whose entries all carry a cost.
+
+        With embodied-ai-schemas installed, ``hw_explorer`` scores the registry's entries instead,
+        and not every one has a published cost.
+        """
+        monkeypatch.setattr(
+            "embodied_ai_architect.graphs.specialists._load_registry_candidates", list
+        )
+
+    def test_constraint_verdicts(self, drone_state, fallback_catalog):
         drone_state["workload_profile"] = {
             "total_estimated_gflops": 9.2,
             "dominant_op": "convolution",
@@ -141,7 +152,7 @@ class TestHWExplorer:
             assert "power" in verdicts
             assert "cost" in verdicts
 
-    def test_kpu_scores_well_for_low_power(self, drone_state):
+    def test_kpu_scores_well_for_low_power(self, drone_state, fallback_catalog):
         """KPU should score well for <5W drone use case."""
         drone_state["workload_profile"] = {
             "total_estimated_gflops": 9.2,
@@ -155,6 +166,68 @@ class TestHWExplorer:
         assert kpu is not None
         assert kpu["constraint_verdicts"]["power"] == "PASS"
         assert kpu["constraint_verdicts"]["cost"] == "PASS"
+
+    @pytest.mark.parametrize(
+        "tdp, cost, expected",
+        [
+            (4.0, 20.0, {"power": "PASS", "cost": "PASS"}),
+            (9.0, 99.0, {"power": "FAIL", "cost": "FAIL"}),
+            (None, None, {"power": "UNKNOWN", "cost": "UNKNOWN"}),
+            (0.0, 0.0, {"power": "PASS", "cost": "PASS"}),  # a stated zero is known
+        ],
+    )
+    def test_every_set_constraint_gets_a_verdict(self, drone_state, tdp, cost, expected):
+        from embodied_ai_architect.graphs.soc_state import get_constraints
+        from embodied_ai_architect.graphs.specialists import _filter_by_constraints
+
+        (c,) = _filter_by_constraints(
+            [{"name": "x", "tdp_watts": tdp, "cost_usd": cost}], get_constraints(drone_state)
+        )
+        assert c["constraint_verdicts"] == expected
+
+    def test_a_zero_limit_is_a_limit(self):
+        """0 is a set limit, not an unset one: anything above it fails, and unknown is UNKNOWN."""
+        from embodied_ai_architect.graphs.soc_state import DesignConstraints
+        from embodied_ai_architect.graphs.specialists import _filter_by_constraints
+
+        zero = DesignConstraints(max_power_watts=0.0, max_cost_usd=0.0)
+        candidates = [
+            {"name": "a", "tdp_watts": 1.0, "cost_usd": 1.0},
+            {"name": "b", "tdp_watts": 0.0, "cost_usd": 0.0},
+            {"name": "c", "tdp_watts": None, "cost_usd": None},
+        ]
+        verdicts = [c["constraint_verdicts"] for c in _filter_by_constraints(candidates, zero)]
+        assert verdicts == [
+            {"power": "FAIL", "cost": "FAIL"},
+            {"power": "PASS", "cost": "PASS"},
+            {"power": "UNKNOWN", "cost": "UNKNOWN"},
+        ]
+
+    def test_an_unset_limit_gets_no_verdict(self):
+        from embodied_ai_architect.graphs.soc_state import DesignConstraints
+        from embodied_ai_architect.graphs.specialists import _filter_by_constraints
+
+        (c,) = _filter_by_constraints(
+            [{"name": "a", "tdp_watts": 1.0, "cost_usd": 1.0}],
+            DesignConstraints(max_power_watts=None, max_cost_usd=None),
+        )
+        assert c["constraint_verdicts"] == {}
+
+    def test_registry_entries_are_candidates(self, drone_state):
+        """With embodied-ai-schemas installed (a declared dependency), the registry feeds the
+        candidates, and the built-in Stillwater KPU is still added."""
+        from embodied_ai_architect.graphs.specialists import _load_registry_candidates
+
+        registry = _load_registry_candidates()
+        assert registry, "embodied-ai-schemas should be installed and its registry load"
+        drone_state["workload_profile"] = {
+            "total_estimated_gflops": 9.2,
+            "dominant_op": "convolution",
+        }
+        result = hw_explorer(make_task("t1", "hw_explorer"), drone_state)
+        names = {c["name"] for c in result["hardware_candidates"]}
+        assert {c["name"] for c in registry} <= names
+        assert "Stillwater KPU" in names
 
     def test_state_updates(self, drone_state):
         drone_state["workload_profile"] = {
@@ -198,6 +271,43 @@ class TestArchitectureComposer:
             },
         ]
         return drone_state
+
+    def test_unknown_cost_is_not_selected_as_passing(self, state_with_hw):
+        """A higher-ranked candidate with no published cost must not pass a set cost limit."""
+        from embodied_ai_architect.graphs.soc_state import get_constraints
+        from embodied_ai_architect.graphs.specialists import _filter_by_constraints
+
+        kpu = state_with_hw["hardware_candidates"][0]
+        unpriced = {**kpu, "name": "Unpriced module", "cost_usd": None, "score": 95.0}
+        candidates = _filter_by_constraints([unpriced, {**kpu}], get_constraints(state_with_hw))
+        assert candidates[0]["constraint_verdicts"] == {"power": "PASS", "cost": "UNKNOWN"}
+        state_with_hw["hardware_candidates"] = candidates
+
+        result = architecture_composer(make_task("t1", "architecture_composer"), state_with_hw)
+        assert "Stillwater KPU" in result["selected_architecture"]["primary_compute"]
+
+    def test_a_passing_selection_says_so(self, state_with_hw):
+        result = architecture_composer(make_task("t1", "architecture_composer"), state_with_hw)
+        arch = result["selected_architecture"]
+        assert arch["meets_constraints"] is True
+        assert arch["constraint_verdicts"] == {"power": "PASS", "cost": "PASS"}
+        assert "no candidate meets" not in result["summary"]
+
+    def test_the_fallback_reports_unmet_constraints(self, state_with_hw):
+        """With no passing candidate, the best-scored one is used, and the result says why."""
+        from embodied_ai_architect.graphs.soc_state import get_constraints
+        from embodied_ai_architect.graphs.specialists import _filter_by_constraints
+
+        kpu = state_with_hw["hardware_candidates"][0]
+        unpriced = [{**kpu, "name": f"Unpriced {i}", "cost_usd": None} for i in range(2)]
+        state_with_hw["hardware_candidates"] = _filter_by_constraints(
+            unpriced, get_constraints(state_with_hw)
+        )
+        result = architecture_composer(make_task("t1", "architecture_composer"), state_with_hw)
+        arch = result["selected_architecture"]
+        assert arch["meets_constraints"] is False
+        assert arch["constraint_verdicts"] == {"power": "PASS", "cost": "UNKNOWN"}
+        assert result["summary"].endswith("(no candidate meets every constraint: cost UNKNOWN)")
 
     def test_produces_architecture(self, state_with_hw):
         task = make_task("t1", "architecture_composer")
