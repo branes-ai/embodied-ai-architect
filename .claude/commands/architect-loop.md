@@ -1,9 +1,8 @@
 Run one iteration of the architect's bottleneck-hunting loop on the current design.
 
-As of the Loop Convergence work (epic #203), this loop is a **real code path** — the
-`critic`, the specialist agents (PPA, thermal), the `optimizer`, and `evaluate` — not
-manual CLI orchestration. Your job is to invoke it and interpret the result for the
-user, and to steer it when domain knowledge is needed.
+This loop runs in code: the `critic`, the specialist agents (PPA, thermal), the
+`optimizer`, and `evaluate`. Your job is to invoke it, interpret the result for the
+user, and steer it when domain knowledge is needed.
 
 ## 1. Run one iteration
 
@@ -34,7 +33,7 @@ No active design session. Start one with:
 .venv/bin/branes session show --latest --json
 ```
 
-The bottleneck analysis is now structured data (you no longer hand-derive it):
+The bottleneck analysis is structured data in the session JSON:
 
 - `open_issues` — the typed bottlenecks the critic + specialists filed: `metric`,
   `level` (system/subsystem/operator/kernel/hardware/physical), `severity`,
@@ -79,5 +78,4 @@ trade-off — steer it:
   smaller process node) via the loop's steer hook — see
   `docs/loop-convergence-demo.md` for a worked example.
 
-The old manual bottleneck-ranking is now the critic + specialists' job. You are the
-interpreter and the human-in-the-loop steersman.
+The critic and specialists rank the bottlenecks; you interpret their output and steer the loop.

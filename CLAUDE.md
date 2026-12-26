@@ -112,6 +112,7 @@ The `branes` CLI has 30 command groups, organized by function:
 - `actuator` - Actuator selection and analysis (select, compare, budget, control-rate, search)
 - `synthesize` - Synthesize system designs (system, architecture, bom)
 - `analyze-system` - System-level analysis (power, latency, thermal, swap, safety)
+- `validate` - Validate a mission (mission, constraints, completeness, safety, scheduling)
 
 **Analysis & Benchmarking:**
 - `analyze` - Analyze model architecture and complexity
@@ -124,6 +125,7 @@ The `branes` CLI has 30 command groups, organized by function:
 - `design` - Design perception pipelines from requirements; qualify and plan from missions
 - `swap` - System-level SWaP-C analysis (score, rank, sensitivity, sweep, budget)
 - `spec` - Manage system specifications with versioning and provenance
+- `session` - List, show, delete and iterate saved design sessions (used by the `/architect-*` commands)
 
 **Deployment:**
 - `deploy` - Deploy models to edge/embedded targets
@@ -142,6 +144,8 @@ The `branes` CLI has 30 command groups, organized by function:
 - `secrets` - Manage secrets and credentials
 - `demo` - Discover and run platform demos
 - `mcp` - Graphs estimator CLI client (hardware, analyze, latency, energy, memory, compare, specs)
+- `api` - Manage the REST API server
+- `platform` - Browse the platform registry (list, show, search, categories)
 
 ## Architecture
 
@@ -196,7 +200,7 @@ about component selection, system synthesis, and feasibility analysis.
   `SuggestedConstraints`)
 - `qualifier_bridge.py` - Bridges codebase scan into the goal qualifier (#41)
 
-**CLI** (`cli/`): Click-based CLI with 19 command groups (see CLI Commands above)
+**CLI** (`cli/`): Click-based CLI (see CLI Commands above)
 
 **LLM Integration** (`llm/`): Interactive agent system:
 - `LLMClient` - Claude API wrapper with tool use support
@@ -417,7 +421,8 @@ from embodied_schemas.constraints import LatencyTier, get_latency_tier
 
 ### graphs (`../graphs`)
 Sibling analysis library — roofline models, hardware simulation, calibration.
-- `estimation/` - Roofline, energy, memory analysis (`unified_analyzer.py`)
+- `estimation/` - Roofline, energy, memory analysis
+- `analysis/unified_analyzer.py` - `UnifiedAnalyzer`, which this repo imports (`llm/graphs_tools.py`)
 - `hardware/` - Hardware models for datacenter, edge, automotive, mobile, accelerators
 - `hardware/mappers/` - Architecture-specific execution models (CPU, GPU, DSP, KPU, TPU)
 - `calibration/` - Measured performance data (e.g., Jetson Orin profiles by power mode)

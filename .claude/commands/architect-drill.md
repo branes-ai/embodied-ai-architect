@@ -25,7 +25,7 @@ The JSON contains `workload_profile`, `selected_architecture`, `ip_blocks`, `ppa
 
 For additional hardware analysis, use the branes MCP/CLI:
 ```bash
-.venv/bin/branes mcp analyze --model <model_name> --hardware <hw_name>
+.venv/bin/branes mcp analyze <model_name> <hw_name>
 .venv/bin/branes swap estimate --area <mm2> --power <watts> --process <nm>
 .venv/bin/branes swap sensitivity --area <mm2> --power <watts> --process <nm> --mode tornado
 ```
@@ -295,9 +295,6 @@ constraint, and propose 3 options.
 /architect-drill bandwidth_chain
 ```
 
-The bandwidth_chain example matches the issue #33 spec — see the issue
-body for the expected output shape.
-
 ## Running what-if analysis
 
 For quick exploration of how changes would affect metrics:
@@ -309,5 +306,5 @@ For quick exploration of how changes would affect metrics:
 .venv/bin/branes swap score --area <mm2> --power <watts> --process <nm> --profile drone
 
 # Compare two hardware targets
-.venv/bin/branes mcp compare --hardware <hw1> --hardware <hw2> --model <model>
+.venv/bin/branes mcp compare <model> <hw1> <hw2>
 ```
