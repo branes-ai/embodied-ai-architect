@@ -421,8 +421,8 @@ from embodied_schemas.constraints import LatencyTier, get_latency_tier
 
 ### graphs (`../graphs`)
 Sibling analysis library — roofline models, hardware simulation, calibration.
-- `estimation/` - Roofline, energy, memory analysis
-- `analysis/unified_analyzer.py` - `UnifiedAnalyzer`, which this repo imports (`llm/graphs_tools.py`)
+- `estimation/` - Roofline, energy, memory analysis (`unified_analyzer.py`). `graphs.analysis` and
+  `graphs.ir` are deprecated shims; `llm/graphs_tools.py` still imports from them
 - `hardware/` - Hardware models for datacenter, edge, automotive, mobile, accelerators
 - `hardware/mappers/` - Architecture-specific execution models (CPU, GPU, DSP, KPU, TPU)
 - `calibration/` - Measured performance data (e.g., Jetson Orin profiles by power mode)
