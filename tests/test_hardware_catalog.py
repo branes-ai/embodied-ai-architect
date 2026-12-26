@@ -176,3 +176,39 @@ class TestFallbackCatalog:
         ), f"Expected populated gpu bucket in fallback mode, got: {result}"
         assert result["category"] == "gpu"
         assert len(result["hardware"]) > 0
+
+
+class TestProfileAliasRouting:
+    """The tools advertise '<silicon>@<profile>' names; ``_analyze_model`` must split
+    them into the silicon-bin name and ``thermal_profile`` that ``UnifiedAnalyzer``
+    takes. Uses a stub analyzer, so it runs without graphs."""
+
+    class _StubAnalyzer:
+        def __init__(self):
+            self.calls = []
+
+        def analyze_model(self, **kwargs):
+            self.calls.append(kwargs)
+            return "result"
+
+    def test_alias_is_split_into_thermal_profile(self):
+        from embodied_ai_architect.llm.graphs_tools import _analyze_model
+
+        stub = self._StubAnalyzer()
+        assert _analyze_model(stub, "Jetson-Orin-AGX-64GB@15W", model_name="resnet50") == "result"
+        assert stub.calls == [
+            {
+                "hardware_name": "Jetson-Orin-AGX-64GB",
+                "thermal_profile": "15W",
+                "model_name": "resnet50",
+            }
+        ]
+
+    def test_plain_name_passes_through(self):
+        from embodied_ai_architect.llm.graphs_tools import _analyze_model
+
+        stub = self._StubAnalyzer()
+        _analyze_model(stub, "H100-SXM5-80GB", model_name="resnet50", batch_size=4)
+        assert stub.calls == [
+            {"hardware_name": "H100-SXM5-80GB", "model_name": "resnet50", "batch_size": 4}
+        ]

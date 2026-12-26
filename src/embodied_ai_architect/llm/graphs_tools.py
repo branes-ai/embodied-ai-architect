@@ -521,6 +521,20 @@ def _get_precision(precision_str: str | None) -> "Precision":
     return precision_map.get(precision_str.upper(), Precision.FP32)
 
 
+def _analyze_model(analyzer: "UnifiedAnalyzer", hardware_name: str, **kwargs: Any) -> Any:
+    """Run ``analyzer.analyze_model``, accepting ``'<silicon>@<profile>'`` hardware names.
+
+    ``list_available_hardware`` and the tool schemas advertise profile aliases such as
+    ``Jetson-Orin-AGX-64GB@15W``, but ``UnifiedAnalyzer`` takes the silicon-bin name and the
+    profile as separate arguments. Split the alias here so every tool accepts it.
+    """
+    silicon, sep, profile = hardware_name.partition("@")
+    if sep and silicon and profile:
+        kwargs["thermal_profile"] = profile
+        hardware_name = silicon
+    return analyzer.analyze_model(hardware_name=hardware_name, **kwargs)
+
+
 def analyze_model_detailed(
     model_name: str,
     hardware_name: str,
@@ -536,9 +550,10 @@ def analyze_model_detailed(
         analyzer = UnifiedAnalyzer(verbose=False)
         prec = _get_precision(precision)
 
-        result = analyzer.analyze_model(
-            model_name=model_name,
+        result = _analyze_model(
+            analyzer,
             hardware_name=hardware_name,
+            model_name=model_name,
             batch_size=batch_size,
             precision=prec,
         )
@@ -621,9 +636,10 @@ def compare_hardware_targets(
 
         for hw in hardware_targets:
             try:
-                result = analyzer.analyze_model(
-                    model_name=model_name,
+                result = _analyze_model(
+                    analyzer,
                     hardware_name=hw,
+                    model_name=model_name,
                     batch_size=batch_size,
                 )
                 roofline = result.roofline_report
@@ -700,9 +716,10 @@ def identify_bottleneck(
 
     try:
         analyzer = UnifiedAnalyzer(verbose=False)
-        result = analyzer.analyze_model(
-            model_name=model_name,
+        result = _analyze_model(
+            analyzer,
             hardware_name=hardware_name,
+            model_name=model_name,
             batch_size=batch_size,
         )
 
@@ -857,9 +874,10 @@ def estimate_power_consumption(
 
     try:
         analyzer = UnifiedAnalyzer(verbose=False)
-        result = analyzer.analyze_model(
-            model_name=model_name,
+        result = _analyze_model(
+            analyzer,
             hardware_name=hardware_name,
+            model_name=model_name,
             batch_size=batch_size,
         )
 
@@ -1017,9 +1035,10 @@ def check_latency(
         analyzer = UnifiedAnalyzer(verbose=False)
         prec = _get_precision(precision)
 
-        result = analyzer.analyze_model(
-            model_name=model_name,
+        result = _analyze_model(
+            analyzer,
             hardware_name=hardware_name,
+            model_name=model_name,
             batch_size=batch_size,
             precision=prec,
         )
@@ -1061,9 +1080,10 @@ def check_power(
     try:
         analyzer = UnifiedAnalyzer(verbose=False)
 
-        result = analyzer.analyze_model(
-            model_name=model_name,
+        result = _analyze_model(
+            analyzer,
             hardware_name=hardware_name,
+            model_name=model_name,
             batch_size=batch_size,
         )
 
@@ -1104,9 +1124,10 @@ def check_memory(
     try:
         analyzer = UnifiedAnalyzer(verbose=False)
 
-        result = analyzer.analyze_model(
-            model_name=model_name,
+        result = _analyze_model(
+            analyzer,
             hardware_name=hardware_name,
+            model_name=model_name,
             batch_size=batch_size,
         )
 
@@ -1150,9 +1171,10 @@ def full_analysis(
         analyzer = UnifiedAnalyzer(verbose=False)
         prec = _get_precision(precision)
 
-        result = analyzer.analyze_model(
-            model_name=model_name,
+        result = _analyze_model(
+            analyzer,
             hardware_name=hardware_name,
+            model_name=model_name,
             batch_size=batch_size,
             precision=prec,
         )

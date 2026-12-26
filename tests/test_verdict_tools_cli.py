@@ -14,6 +14,8 @@ For verbose output showing agent responses:
 """
 
 import os
+import re
+
 import pytest
 from typing import Any
 from unittest.mock import MagicMock
@@ -343,7 +345,7 @@ class VerdictToolsTester:
             # Check expected substrings in response
             response_lower = response.lower()
             for expected in test_case.expected_in_response:
-                if expected.lower() not in response_lower:
+                if not self._contains(response, expected):
                     errors.append(f"Expected '{expected}' in response")
 
             # Check unexpected substrings
@@ -368,16 +370,26 @@ class VerdictToolsTester:
                 "errors": [f"Exception: {str(e)}"],
             }
 
+    _VERDICT_RE = re.compile(r"\b(PASS|FAIL|UNKNOWN)\b")
+
     def _extract_verdict(self, response: str) -> str | None:
-        """Extract PASS/FAIL verdict from response."""
-        response_upper = response.upper()
-        if "PASS" in response_upper:
-            return "PASS"
-        elif "FAIL" in response_upper:
-            return "FAIL"
-        elif "UNKNOWN" in response_upper:
-            return "UNKNOWN"
-        return None
+        """Extract the agent's verdict: the first whole-word PASS/FAIL/UNKNOWN.
+
+        Verdict-first answers state the verdict for the asked-about target before any
+        alternatives, so the first occurrence is the one that counts. Matching only whole
+        uppercase words keeps "passes" or "bypass" from counting as a verdict.
+        """
+        match = self._VERDICT_RE.search(response)
+        return match.group(1) if match else None
+
+    @staticmethod
+    def _contains(response: str, expected: str) -> bool:
+        """Case- and whitespace-insensitive substring check, so "5W" matches "5 W"."""
+
+        def squash(text: str) -> str:
+            return re.sub(r"\s+", "", text.lower())
+
+        return squash(expected) in squash(response)
 
     def _generate_mock_response(self, test_case: PromptTestCase) -> str:
         """Generate mock response for unit testing."""
@@ -430,6 +442,16 @@ class TestVerdictToolsUnit:
         assert tester._extract_verdict("Status: FAIL - too slow") == "FAIL"
         assert tester._extract_verdict("Verdict: UNKNOWN") == "UNKNOWN"
         assert tester._extract_verdict("No verdict here") is None
+        # The first verdict wins, so alternatives listed after it don't override it.
+        assert tester._extract_verdict("Orin AGX: FAIL. KPU-T64 would PASS.") == "FAIL"
+        # Only whole uppercase words count.
+        assert tester._extract_verdict("It passes, no bypass needed. FAIL overall") == "FAIL"
+
+    def test_response_contains_ignores_whitespace(self):
+        """Expected substrings match regardless of case and spacing."""
+        assert VerdictToolsTester._contains("Fits a 5 W budget", "5W")
+        assert VerdictToolsTester._contains("needs 33 MS", "33ms")
+        assert not VerdictToolsTester._contains("Fits a 5 kW budget", "5W")
 
     def test_test_case_structure(self):
         """Test that all test cases are properly structured."""
