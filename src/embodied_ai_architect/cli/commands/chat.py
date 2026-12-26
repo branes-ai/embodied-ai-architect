@@ -17,7 +17,7 @@ console = Console()
 @click.command()
 @click.option(
     "--model",
-    default="claude-sonnet-4-6",
+    default="claude-sonnet-5-6",
     help="Claude model to use",
 )
 @click.option(
@@ -33,7 +33,7 @@ def chat(ctx, model: str, verbose: bool):
     \b
     Examples:
       branes chat
-      branes chat --model claude-sonnet-4-6
+      branes chat --model claude-sonnet-5-6
       branes chat -v
 
     \b
