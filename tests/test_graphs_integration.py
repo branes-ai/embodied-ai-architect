@@ -301,24 +301,34 @@ class TestMultipleHardware:
     """Tests across multiple hardware targets."""
 
     @pytest.mark.parametrize(
-        "hardware",
+        "hardware,precision",
         [
-            "H100-SXM5-80GB",
-            "A100-SXM4-80GB",
-            "Jetson-Orin-AGX",
-            "TPU-v4",
+            ("H100-SXM5-80GB", None),
+            ("A100-SXM4-80GB", None),
+            ("Jetson-Orin-AGX", None),
+            # TPU-v4 has no FP32 path (graphs rejects it), so ask for a precision it supports.
+            ("TPU-v4", "BF16"),
         ],
     )
-    def test_hardware_targets(self, hardware):
+    def test_hardware_targets(self, hardware, precision):
         """Test that different hardware targets work."""
         result_json = full_analysis(
             model_name="resnet18",
             hardware_name=hardware,
+            precision=precision,
         )
         result = json.loads(result_json)
 
+        assert "error" not in result, result.get("error")
         assert result["verdict"] in ["PASS", "FAIL", "PARTIAL", "UNKNOWN"]
         assert result["metrics"]["latency_ms"] > 0
+
+    def test_unsupported_precision_is_reported(self):
+        """An unsupported precision comes back as an UNKNOWN verdict that names the fix."""
+        result = json.loads(full_analysis(model_name="resnet18", hardware_name="TPU-v4"))
+        assert result["verdict"] == "UNKNOWN"
+        assert "fp32" in result["error"].lower()
+        assert "bf16" in result["error"].lower()
 
     @pytest.mark.parametrize(
         "model",

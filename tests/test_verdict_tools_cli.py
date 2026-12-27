@@ -21,33 +21,8 @@ from typing import Any
 from unittest.mock import MagicMock
 from dataclasses import dataclass, field
 
-# =============================================================================
-# Test Configuration
-# =============================================================================
-
-
-def pytest_addoption(parser):
-    """Add custom pytest options."""
-    parser.addoption(
-        "--live-api",
-        action="store_true",
-        default=False,
-        help="Run tests against live Anthropic API (requires ANTHROPIC_API_KEY)",
-    )
-
-
-@pytest.fixture
-def live_api(request):
-    """Check if live API testing is enabled."""
-    return request.config.getoption("--live-api")
-
-
-@pytest.fixture
-def skip_without_api_key():
-    """Skip test if API key not available."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        pytest.skip("ANTHROPIC_API_KEY not set")
-
+# The --live-api option and the live_api fixture live in conftest.py, which also skips
+# @pytest.mark.requires_api tests unless --live-api is given and ANTHROPIC_API_KEY is set.
 
 # =============================================================================
 # Test Cases Definition
@@ -462,9 +437,9 @@ class TestVerdictToolsUnit:
             assert isinstance(tc.expected_in_response, list)
 
 
-@pytest.mark.skipif(not os.environ.get("ANTHROPIC_API_KEY"), reason="ANTHROPIC_API_KEY not set")
+@pytest.mark.requires_api
 class TestVerdictToolsLive:
-    """Live API tests - require ANTHROPIC_API_KEY."""
+    """Live API tests - run only with --live-api and ANTHROPIC_API_KEY."""
 
     @pytest.fixture(autouse=True)
     def setup_tester(self):

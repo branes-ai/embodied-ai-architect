@@ -701,13 +701,24 @@ def _score_hardware(
 def _filter_by_constraints(
     candidates: list[dict[str, Any]], constraints: DesignConstraints
 ) -> list[dict[str, Any]]:
-    """Add constraint verdict annotations to candidates."""
+    """Add constraint verdict annotations to candidates.
+
+    Every constraint that is set gets a verdict. A candidate without the data to judge it
+    (for example a catalogue entry with no price) gets ``UNKNOWN`` rather than no entry, so
+    callers that require all verdicts to PASS don't select it as if it had been checked.
+    """
+
+    def verdict(actual: float | None, limit: float) -> str:
+        if not actual:
+            return "UNKNOWN"
+        return "PASS" if actual <= limit else "FAIL"
+
     for c in candidates:
         verdicts = {}
-        if constraints.max_power_watts and c.get("tdp_watts"):
-            verdicts["power"] = "PASS" if c["tdp_watts"] <= constraints.max_power_watts else "FAIL"
-        if constraints.max_cost_usd and c.get("cost_usd"):
-            verdicts["cost"] = "PASS" if c["cost_usd"] <= constraints.max_cost_usd else "FAIL"
+        if constraints.max_power_watts:
+            verdicts["power"] = verdict(c.get("tdp_watts"), constraints.max_power_watts)
+        if constraints.max_cost_usd:
+            verdicts["cost"] = verdict(c.get("cost_usd"), constraints.max_cost_usd)
         c["constraint_verdicts"] = verdicts
     return candidates
 

@@ -14,6 +14,8 @@ from embodied_ai_architect.graphs.soc_state import (
     get_task_graph,
 )
 from embodied_ai_architect.graphs.specialists import (
+    _STILLWATER_KPU,
+    _filter_by_constraints,
     architecture_composer,
     create_default_dispatcher,
     critic,
@@ -140,6 +142,7 @@ class TestHWExplorer:
             verdicts = c["constraint_verdicts"]
             assert "power" in verdicts
             assert "cost" in verdicts
+            assert set(verdicts.values()) <= {"PASS", "FAIL", "UNKNOWN"}
 
     def test_kpu_scores_well_for_low_power(self, drone_state):
         """KPU should score well for <5W drone use case."""
@@ -151,10 +154,29 @@ class TestHWExplorer:
         result = hw_explorer(task, drone_state)
 
         candidates = result["hardware_candidates"]
-        kpu = next((c for c in candidates if "KPU" in c["name"]), None)
+        # Match the Stillwater KPU entry by name: with embodied-schemas installed the
+        # catalogue also holds KPU concept modules that have no price, so cost is UNKNOWN.
+        kpu = next((c for c in candidates if c["name"] == _STILLWATER_KPU["name"]), None)
         assert kpu is not None
         assert kpu["constraint_verdicts"]["power"] == "PASS"
         assert kpu["constraint_verdicts"]["cost"] == "PASS"
+
+    def test_missing_data_gives_unknown_verdict(self):
+        """A set constraint without data to judge it is UNKNOWN, never silently absent."""
+        candidates = [
+            {"name": "priced", "tdp_watts": 4.0, "cost_usd": 20.0},
+            {"name": "unpriced", "tdp_watts": 4.0, "cost_usd": None},
+            {"name": "no-tdp", "cost_usd": 20.0},
+        ]
+        verdicts = {
+            c["name"]: c["constraint_verdicts"]
+            for c in _filter_by_constraints(
+                candidates, DesignConstraints(max_power_watts=5.0, max_cost_usd=30.0)
+            )
+        }
+        assert verdicts["priced"] == {"power": "PASS", "cost": "PASS"}
+        assert verdicts["unpriced"] == {"power": "PASS", "cost": "UNKNOWN"}
+        assert verdicts["no-tdp"] == {"power": "UNKNOWN", "cost": "PASS"}
 
     def test_state_updates(self, drone_state):
         drone_state["workload_profile"] = {
