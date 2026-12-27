@@ -151,6 +151,7 @@ class TestHWExplorer:
             verdicts = c["constraint_verdicts"]
             assert "power" in verdicts
             assert "cost" in verdicts
+            assert set(verdicts.values()) <= {"PASS", "FAIL", "UNKNOWN"}
 
     def test_kpu_scores_well_for_low_power(self, drone_state, fallback_catalog):
         """KPU should score well for <5W drone use case."""

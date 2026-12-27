@@ -263,13 +263,15 @@ class ArchitectAgent:
                     }
                 )
             else:
-                # No tool calls - we have the final response
-                self.messages.append(
-                    {
-                        "role": "assistant",
-                        "content": response.text,
-                    }
-                )
+                # No tool calls - we have the final response. A refusal is not
+                # replayed: the next user turn starts from the history before it.
+                if response.stop_reason != "refusal":
+                    self.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": response.content or response.text,
+                        }
+                    )
                 return response.text
 
         # Hit max iterations
@@ -307,6 +309,11 @@ class ArchitectAgent:
         Returns:
             Content list for message
         """
+        # Prefer the response's own blocks, unchanged: they carry the model's thinking,
+        # which must be sent back with the tool results for it to keep its reasoning.
+        if response.content:
+            return response.content
+
         content = []
 
         if response.text:

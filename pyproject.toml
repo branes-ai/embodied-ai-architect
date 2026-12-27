@@ -143,5 +143,5 @@ markers = [
     "cli: CLI command tests (CliRunner-based)",
     "integration: Multi-component integration tests",
     "slow: Tests that take >5 seconds",
-    "requires_api: Requires ANTHROPIC_API_KEY",
+    "requires_api: Calls the live Anthropic API; runs only with --live-api and ANTHROPIC_API_KEY",
 ]
