@@ -14,8 +14,6 @@ from embodied_ai_architect.graphs.soc_state import (
     get_task_graph,
 )
 from embodied_ai_architect.graphs.specialists import (
-    _STILLWATER_KPU,
-    _filter_by_constraints,
     architecture_composer,
     create_default_dispatcher,
     critic,
@@ -165,9 +163,7 @@ class TestHWExplorer:
         result = hw_explorer(task, drone_state)
 
         candidates = result["hardware_candidates"]
-        # Match the Stillwater KPU entry by name: with embodied-schemas installed the
-        # catalogue also holds KPU concept modules that have no price, so cost is UNKNOWN.
-        kpu = next((c for c in candidates if c["name"] == _STILLWATER_KPU["name"]), None)
+        kpu = next((c for c in candidates if "KPU" in c["name"]), None)
         assert kpu is not None
         assert kpu["constraint_verdicts"]["power"] == "PASS"
         assert kpu["constraint_verdicts"]["cost"] == "PASS"

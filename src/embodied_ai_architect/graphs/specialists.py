@@ -703,22 +703,17 @@ def _filter_by_constraints(
 ) -> list[dict[str, Any]]:
     """Add constraint verdict annotations to candidates.
 
-    Every constraint that is set gets a verdict. A candidate without the data to judge it
-    (for example a catalogue entry with no price) gets ``UNKNOWN`` rather than no entry, so
-    callers that require all verdicts to PASS don't select it as if it had been checked.
+    A set constraint (any limit that is not ``None``, 0 included) always gets a verdict. A
+    candidate whose value is unknown (``None``, as for a registry entry with no published cost or
+    TDP) gets ``UNKNOWN``, which is not ``PASS``, so it is never selected as meeting that
+    constraint.
     """
-
-    def verdict(actual: float | None, limit: float) -> str:
-        if not actual:
-            return "UNKNOWN"
-        return "PASS" if actual <= limit else "FAIL"
-
     for c in candidates:
         verdicts = {}
-        if constraints.max_power_watts:
-            verdicts["power"] = verdict(c.get("tdp_watts"), constraints.max_power_watts)
-        if constraints.max_cost_usd:
-            verdicts["cost"] = verdict(c.get("cost_usd"), constraints.max_cost_usd)
+        if constraints.max_power_watts is not None:
+            verdicts["power"] = _limit_verdict(c.get("tdp_watts"), constraints.max_power_watts)
+        if constraints.max_cost_usd is not None:
+            verdicts["cost"] = _limit_verdict(c.get("cost_usd"), constraints.max_cost_usd)
         c["constraint_verdicts"] = verdicts
     return candidates
 
