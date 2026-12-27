@@ -723,6 +723,13 @@ def _filter_by_constraints(
     return candidates
 
 
+def _limit_verdict(value: float | None, limit: float) -> str:
+    """PASS / FAIL against an upper limit, or UNKNOWN when the value is not known."""
+    if value is None:
+        return "UNKNOWN"
+    return "PASS" if value <= limit else "FAIL"
+
+
 # ---------------------------------------------------------------------------
 # Architecture Composer
 # ---------------------------------------------------------------------------
@@ -755,21 +762,38 @@ def architecture_composer(task: TaskNode, state: DesignState) -> dict[str, Any]:
         if all(v == "PASS" for v in verdicts.values()):
             selected_hw = hw
             break
+    meets_constraints = selected_hw is not None
     if selected_hw is None and candidates:
-        selected_hw = candidates[0]  # fallback to best-scored
+        selected_hw = candidates[0]  # fallback to best-scored; reported below
 
     if selected_hw is None:
         raise ValueError("No hardware candidates available for architecture composition")
+    unmet = {
+        name: verdict
+        for name, verdict in selected_hw.get("constraint_verdicts", {}).items()
+        if verdict != "PASS"
+    }
 
     # Compose heterogeneous SoC from IP blocks
     soc = _compose_soc(workload, selected_hw, constraints)
     architecture = _compose_architecture(workload, selected_hw, constraints, soc)
+    # Say whether the selection meets the constraints: with no passing candidate, the fallback
+    # is the best-scored one, whose verdicts may be FAIL or UNKNOWN.
+    architecture["meets_constraints"] = meets_constraints
+    architecture["constraint_verdicts"] = dict(selected_hw.get("constraint_verdicts", {}))
     ip_blocks = soc.to_ip_block_dicts()
     memory_map = _define_memory_map(ip_blocks, selected_hw)
     interconnect = _define_interconnect(ip_blocks)
 
     return {
-        "summary": f"Composed SoC architecture around {selected_hw['name']}",
+        "summary": f"Composed SoC architecture around {selected_hw['name']}"
+        + (
+            ""
+            if meets_constraints
+            else " (no candidate meets every constraint: "
+            + ", ".join(f"{name} {verdict}" for name, verdict in unmet.items())
+            + ")"
+        ),
         "selected_architecture": architecture,
         "ip_blocks": ip_blocks,
         "memory_map": memory_map,
