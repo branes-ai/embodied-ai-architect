@@ -110,6 +110,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     fallback bucket-key contract that CodeRabbit caught in review.
 
 ### Changed
+- **Chat agent defaults to Claude Sonnet 5.6** (2026-12-27, PR #251) — the old
+  default `claude-sonnet-4-20250514` was retired and returned 404. `LLMClient` now
+  defaults to `claude-sonnet-5-6` with `effort: "medium"`, `max_tokens=16000` and
+  server-side refusal fallbacks (`server-side-fallback-2026-07-01`, `fallbacks:
+  "default"`). It handles `stop_reason: "refusal"`, and `ArchitectAgent` sends the
+  response's content blocks back unchanged, thinking blocks included, as the
+  model's history check requires.
+- **Live API tests run only with `--live-api`** (2026-12-27, PR #251) — before, a
+  set `ANTHROPIC_API_KEY` was enough to run them and spend money. `conftest.py`
+  skips tests marked `requires_api` unless `--live-api` is passed and a key is set.
+- **Claude Code config refreshed** (2026-12-26, PR #250) — the architect commands
+  call `.venv/bin/branes`, `CLAUDE.md` lists all 30 CLI groups, and wording written
+  for older models is gone.
 - **`embodied-ai-schemas` is now a declared dependency** (`>=0.74.0,<1.0.0`, in
   `pyproject.toml` and `requirements.txt`; schemas #5). The hardware recommender
   (`codebase/recommender.py`), the `hw_explorer` specialist and the architecture tools
@@ -146,6 +159,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     codebase-wide rename and without a runtime import cycle.
 
 ### Fixed
+- **`<silicon>@<profile>` hardware names work in every graphs tool** (2026-12-27,
+  PR #251) — the tools advertised names such as `Jetson-Orin-AGX-64GB@15W`, but
+  `UnifiedAnalyzer` rejected them. `_analyze_model` now splits off the profile
+  and passes it as `thermal_profile`.
+- **Live verdict scoring** (2026-12-27, PR #251) — the test read any "PASS" in a
+  reply as the verdict, so a correct FAIL that listed a passing alternative scored
+  PASS. It now takes the first whole-word verdict, and expected-text checks ignore
+  whitespace ("5 W" matches "5W").
+- **Tests that failed with graphs installed** (2026-12-27, PR #251) — the TPU-v4
+  multi-hardware test now asks for BF16, since graphs has no FP32 path for it.
 - **`dispatch_node` state-forwarding bugs** surfaced by the S2b migration
   (2026-07-14, PR #221): the outer LangGraph merge dropped SWaP-C results
   (forwarded a phantom `swap_results` key instead of the declared
