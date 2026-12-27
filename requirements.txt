@@ -8,6 +8,7 @@ matplotlib>=3.7.0
 jinja2>=3.1.0
 click>=8.1.0
 rich>=13.0.0
+embodied-ai-schemas>=0.74.0,<1.0.0
 
 # Optional: LangGraph for SoC optimizer
 # langgraph>=0.2.0
