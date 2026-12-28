@@ -148,7 +148,7 @@ from langchain_anthropic import ChatAnthropic
 # Swap LLM by changing the import and initialization
 llm = ChatOpenAI(model="gpt-4")  # or
 llm = ChatGoogleGenerativeAI(model="gemini-pro")  # or
-llm = ChatAnthropic(model="claude-3-sonnet")
+llm = ChatAnthropic(model="claude-sonnet-5-6")
 ```
 
 ### Strengths

@@ -645,7 +645,7 @@ llm:
   options:
     # For anthropic
     api_key: ${ANTHROPIC_API_KEY}
-    model: claude-sonnet-4-20250514
+    model: claude-sonnet-5-6
 
     # For branes-cloud
     api_key: ${BRANES_API_KEY}

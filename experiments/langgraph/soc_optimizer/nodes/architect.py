@@ -164,8 +164,21 @@ def create_architect_node(
                 {"role": "user", "content": user_prompt}
             ])
 
-            # Extract Verilog from response
-            new_rtl = extract_verilog(response.content)
+            # A response cut off at max_tokens (thinking counts toward it) has no
+            # usable RTL: report that, rather than "no valid RTL changes".
+            stop_reason = (getattr(response, "response_metadata", None) or {}).get(
+                "stop_reason"
+            )
+            if stop_reason == "max_tokens":
+                step.success = False
+                step.error = "LLM response truncated at max_tokens"
+                return {
+                    "next_action": ActionType.ABORT.value,
+                    "last_error": "Architect response truncated at max_tokens",
+                    "history": state["history"] + [step.to_dict()]
+                }
+
+            new_rtl = extract_verilog(response_text(response))
 
             if new_rtl and new_rtl != state["rtl_code"]:
                 step.success = True
@@ -197,6 +210,24 @@ def create_architect_node(
             }
 
     return architect_node
+
+
+def response_text(response: object) -> str:
+    """The text of an LLM response, for any langchain-core version.
+
+    With thinking on, ``.content`` is a list of blocks (thinking, text); join just
+    the text blocks. Avoids ``AIMessage.text``, a method before langchain-core 1.0.
+    """
+    content = getattr(response, "content", response)
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in content or []:
+        if isinstance(block, str):
+            parts.append(block)
+        elif isinstance(block, dict) and block.get("type") == "text":
+            parts.append(block.get("text", ""))
+    return "".join(parts)
 
 
 def extract_verilog(text: str) -> Optional[str]:
