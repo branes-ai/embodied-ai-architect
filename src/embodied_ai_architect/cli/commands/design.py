@@ -513,7 +513,7 @@ def design_plan(
         DesignConstraints,
         create_initial_soc_state,
     )
-    from embodied_ai_architect.graphs.planner import PlannerNode
+    from embodied_ai_architect.graphs.planner import PlannerNode, default_plan
     from embodied_ai_architect.graphs.review import (
         build_review_snapshot,
         render_plan_review_rich,
@@ -590,46 +590,7 @@ def design_plan(
 
     # Create planner
     if static:
-        static_plan = [
-            {
-                "id": "t1",
-                "name": "Analyze workload",
-                "agent": "workload_analyzer",
-                "dependencies": [],
-            },
-            {
-                "id": "t2",
-                "name": "Enumerate feasible hardware",
-                "agent": "hw_explorer",
-                "dependencies": ["t1"],
-            },
-            {
-                "id": "t3",
-                "name": "Compose SoC architecture",
-                "agent": "architecture_composer",
-                "dependencies": ["t2"],
-            },
-            {
-                "id": "t4",
-                "name": "Explore Pareto frontier",
-                "agent": "moo_explorer",
-                "dependencies": ["t2"],
-                "metadata": {"fast_mode": True},
-            },
-            {
-                "id": "t5",
-                "name": "Assess PPA metrics",
-                "agent": "ppa_assessor",
-                "dependencies": ["t3", "t4"],
-            },
-            {"id": "t6", "name": "Review design", "agent": "critic", "dependencies": ["t5"]},
-            {
-                "id": "t7",
-                "name": "Generate report",
-                "agent": "report_generator",
-                "dependencies": ["t6"],
-            },
-        ]
+        static_plan = default_plan(fast_moo=True)
         planner = PlannerNode(static_plan=static_plan)
         console.print("[dim]Using static demo plan (no LLM call)[/dim]")
     else:

@@ -1,21 +1,22 @@
-"""Critic and Optimizer agent interfaces — DRAFT sketch for the Loop Convergence milestone.
+"""Critic and Optimizer agents of the unified design loop.
 
-See `docs/plan/roadmap-loop-convergence.md` (Phase 2) and `graphs/design_state.py`.
-
-This module is a **proposal**, not yet wired into any graph. It sketches the two
-reasoning agents that replace today's shallow feedback:
+These are the reasoning nodes of the loop that `loop_convergence_graph.py` assembles
+and `loop_trace.run_loop_traced` drives; `branes session iterate` (and so
+`/architect-loop`) runs them over a saved session. See `graphs/design_state.py` for
+the state they read and write.
 
     Critic     — reviews the current DesignState, files structured DesignIssues, and
                  emits concrete DesignDeltas (instead of a free-text "iterate" verdict).
-                 Promotes `optimization_loop.py:reason_node`.
+                 Its Claude path runs when `state["llm_available"]` is true (`session
+                 iterate --use-llm`); otherwise, or on any LLM error, a deterministic
+                 heuristic critic runs, and `critic_source` records which one did.
 
     Optimizer  — consumes DesignDeltas, applies them as concrete edits to the design
                  space / constraints / design point, then re-runs the MOO engine *as a
-                 tool* (not as the loop body). Promotes `optimizer.py:design_optimizer`.
+                 tool* (not as the loop body). Deterministic.
 
-Both follow the established house pattern: an LLM path with a deterministic heuristic
-fallback (mirrors `reason_node` → `_reason_with_llm` / `_reason_heuristic`), and both
-expose LangGraph node wrappers `critic_node` / `optimizer_node` returning dict updates.
+`critic_node` / `optimizer_node` are the LangGraph node wrappers; they return dict
+updates.
 
 The MOO engine is injected as a *tool* callable (`MooTool`) so the optimizer depends on
 a boundary, not on the engine internals — the key structural move of this milestone.
@@ -151,13 +152,14 @@ Respond with JSON only, in exactly this shape:
   ]
 }
 
-Per-kind `change` payloads:
-- design_space_edit      -> {"value": <new value>}
-- variable_bound_change  -> {"bounds": [lo, hi]}  OR  {"categories": [...]}   (exactly one)
-- add_variable           -> {"variable": {<spec>}}
-- remove_variable        -> {}
-- constraint_relaxation  -> {"to": <new>, "from": <old>}
-- specialist_retask      -> {"reason": "..."}     (plus any extra keys)
+Per-kind `change` payloads. `change` always has the keys value, bounds, categories,
+variable_json, to, from and reason; set the ones the kind uses and null the rest:
+- design_space_edit      -> value: <new value>
+- variable_bound_change  -> bounds: [lo, hi]  OR  categories: [...]   (exactly one)
+- add_variable           -> variable_json: the variable spec as a JSON-encoded string
+- remove_variable        -> (all null)
+- constraint_relaxation  -> to: <new>, from: <old>
+- specialist_retask      -> reason: "..."
 
 Rules: set "converged": true only when no constraint is failing AND further search
 would not help. Set "diminishing_returns": true when further iteration is unlikely
@@ -165,6 +167,136 @@ to help even though constraints still fail (the levers are exhausted) — this s
 the loop and asks the operator to steer. Each delta's "addresses_issue" is the
 0-based index into "issues". Prefer edits to high-contribution / high-severity
 issues first."""
+
+
+_SCALAR = {"type": ["string", "number", "boolean", "null"]}
+_NULLABLE_STR = {"type": ["string", "null"]}
+_NULLABLE_NUM = {"type": ["number", "null"]}
+
+# Structured-output schema for the critic's verdict (LLMClient.chat_json). Every
+# property is required, with null where a value can be absent, and every object sets
+# additionalProperties false, as structured outputs require. `change` is one flat object
+# for all delta kinds; `_normalize_change` turns it back into the per-kind payload.
+CRITIC_VERDICT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "converged": {"type": "boolean"},
+        "diminishing_returns": {"type": "boolean"},
+        "analysis": {"type": "string"},
+        "research_citations": {"type": "array", "items": {"type": "string"}},
+        "issues": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "metric": {"type": "string", "enum": [m.value for m in MetricAxis]},
+                    "level": {"type": "string", "enum": [lv.value for lv in AbstractionLevel]},
+                    "component": _NULLABLE_STR,
+                    "severity": {"type": "string", "enum": [sv.value for sv in Severity]},
+                    "summary": {"type": "string"},
+                    "observed_value": _NULLABLE_NUM,
+                    "target_value": _NULLABLE_NUM,
+                    "contribution_pct": _NULLABLE_NUM,
+                },
+                "required": [
+                    "metric",
+                    "level",
+                    "component",
+                    "severity",
+                    "summary",
+                    "observed_value",
+                    "target_value",
+                    "contribution_pct",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "deltas": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": [k.value for k in DeltaKind]},
+                    "target": {"type": "string"},
+                    "change": {
+                        "type": "object",
+                        "properties": {
+                            "value": _SCALAR,
+                            "bounds": {
+                                "type": ["array", "null"],
+                                "items": {"type": "number"},
+                            },
+                            "categories": {
+                                "type": ["array", "null"],
+                                "items": {"type": ["string", "number", "boolean"]},
+                            },
+                            "variable_json": _NULLABLE_STR,
+                            "to": _SCALAR,
+                            "from": _SCALAR,
+                            "reason": _NULLABLE_STR,
+                        },
+                        "required": [
+                            "value",
+                            "bounds",
+                            "categories",
+                            "variable_json",
+                            "to",
+                            "from",
+                            "reason",
+                        ],
+                        "additionalProperties": False,
+                    },
+                    "rationale": {"type": "string"},
+                    "addresses_issue": {"type": ["integer", "null"]},
+                    "research_refs": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": [
+                    "kind",
+                    "target",
+                    "change",
+                    "rationale",
+                    "addresses_issue",
+                    "research_refs",
+                ],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": [
+        "converged",
+        "diminishing_returns",
+        "analysis",
+        "research_citations",
+        "issues",
+        "deltas",
+    ],
+    "additionalProperties": False,
+}
+
+
+def _normalize_change(kind: str, change: Any) -> dict:
+    """Turn a delta's `change` into its per-kind payload.
+
+    Drops null keys (the schema sends every key), decodes `variable_json` into
+    `variable`, and empties a remove_variable payload, which takes no keys. A payload
+    already in per-kind form passes through unchanged.
+    """
+    if not isinstance(change, dict):
+        return {}
+    out = {k: v for k, v in change.items() if v is not None}
+    if kind == DeltaKind.DESIGN_SPACE_EDIT.value and "value" in change:
+        out["value"] = change["value"]
+    raw_var = out.pop("variable_json", None)
+    if raw_var is not None and "variable" not in out:
+        import json
+
+        try:
+            out["variable"] = json.loads(raw_var)
+        except (TypeError, ValueError):
+            pass  # an undecodable spec fails the payload check and the delta is skipped
+    if kind == DeltaKind.REMOVE_VARIABLE.value:
+        return {}
+    return out
 
 
 class Critic(ReasoningAgent):
@@ -240,11 +372,17 @@ Identify the top bottlenecks as structured issues, propose concrete deltas to
 resolve them (each addressing an issue by index), and decide whether the design
 has converged. Respond with JSON only."""
 
-        response = client.chat(
-            messages=[{"role": "user", "content": prompt}], system=CRITIC_SYSTEM_PROMPT
-        )
-        text = re.sub(r"^```json\s*|\s*```$", "", response.text.strip())
-        data = json.loads(text)
+        from embodied_ai_architect.llm.client import supports_structured_outputs
+
+        messages = [{"role": "user", "content": prompt}]
+        if supports_structured_outputs(client):
+            # Structured outputs: the API holds the reply to CRITIC_VERDICT_SCHEMA.
+            data = client.chat_json(messages, CRITIC_VERDICT_SCHEMA, system=CRITIC_SYSTEM_PROMPT)
+        else:
+            # A client without structured outputs (e.g. a test stub): parse the text.
+            response = client.chat(messages=messages, system=CRITIC_SYSTEM_PROMPT)
+            text = re.sub(r"^```json\s*|\s*```$", "", response.text.strip())
+            data = json.loads(text)
         return self._verdict_from_data(data, state)
 
     def _retrieve_research(self, state: DesignState) -> str:
@@ -301,7 +439,7 @@ has converged. Respond with JSON only."""
                 delta = DesignDelta(
                     kind=DeltaKind(str(raw.get("kind", ""))),
                     target=str(raw.get("target", "")),
-                    change=raw.get("change", {}) or {},
+                    change=_normalize_change(str(raw.get("kind", "")), raw.get("change")),
                     rationale=raw.get("rationale", "(no rationale)"),
                     research_refs=[str(r) for r in (raw.get("research_refs") or [])],
                     proposed_by=self.name,

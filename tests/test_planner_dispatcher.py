@@ -304,11 +304,15 @@ class TestPlannerNode:
         with pytest.raises(ValueError, match="Either llm or static_plan"):
             PlannerNode()
 
-    def test_empty_llm_response_raises(self, drone_state):
+    def test_empty_llm_response_falls_back_to_default_plan(self, drone_state):
         llm = MockLLMClient(response_text="")
         planner = PlannerNode(llm=llm)
-        with pytest.raises(ValueError, match="empty response"):
-            planner(drone_state)
+        updates = planner(drone_state)
+        agents = [t["agent"] for t in updates["task_graph"]["nodes"].values()]
+        assert "moo_explorer" in agents and "report_generator" in agents
+        decision = updates["history"][-1]
+        assert "LLM planning failed" in decision["rationale"]
+        assert "empty response" in decision["data"]["fallback_reason"]
 
 
 # ============================================================================

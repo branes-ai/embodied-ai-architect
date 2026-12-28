@@ -79,6 +79,15 @@ _usage_lock = threading.Lock()
 _usage_by_label: dict[str, dict[str, int]] = {}
 
 
+def supports_structured_outputs(client: Any) -> bool:
+    """Whether `client` has LLMClient.chat_json (structured outputs).
+
+    Checked on the class, not the instance, so a bare MagicMock (which answers every
+    attribute) or a stub with only chat() keeps the text-parsing path.
+    """
+    return callable(getattr(type(client), "chat_json", None))
+
+
 def usage_totals() -> dict[str, dict[str, int]]:
     """Token usage so far, per client label: requests, input, output, cache_read, cache_write."""
     with _usage_lock:

@@ -21,6 +21,7 @@ Usage:
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 from typing import Any, Callable, Optional, Protocol
@@ -131,6 +132,104 @@ Example:
 
 Respond ONLY with the JSON object. No explanation, no markdown fences, no preamble.
 """
+
+
+PLANNER_AGENTS = [
+    "workload_analyzer",
+    "hw_explorer",
+    "architecture_composer",
+    "ppa_assessor",
+    "design_explorer",
+    "moo_explorer",
+    "swap_explorer",
+    "critic",
+    "report_generator",
+    "kpu_configurator",
+    "floorplan_validator",
+    "bandwidth_validator",
+    "kpu_optimizer",
+    "rtl_generator",
+    "rtl_ppa_assessor",
+]
+
+# Structured-output schema for the plan (LLMClient.chat_json): the agents in the
+# system prompt's table, and every task field required, as structured outputs advise.
+PLAN_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "tasks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "agent": {"type": "string", "enum": PLANNER_AGENTS},
+                    "dependencies": {"type": "array", "items": {"type": "string"}},
+                    "preconditions": {"type": "array", "items": {"type": "string"}},
+                    "postconditions": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": [
+                    "id",
+                    "name",
+                    "agent",
+                    "dependencies",
+                    "preconditions",
+                    "postconditions",
+                ],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["tasks"],
+    "additionalProperties": False,
+}
+
+# The canonical default pipeline from the system prompt. `branes design plan --static`
+# uses it, and the planner falls back to it when the LLM call fails.
+DEFAULT_PLAN: list[dict[str, Any]] = [
+    {"id": "t1", "name": "Analyze workload", "agent": "workload_analyzer", "dependencies": []},
+    {
+        "id": "t2",
+        "name": "Enumerate feasible hardware",
+        "agent": "hw_explorer",
+        "dependencies": ["t1"],
+    },
+    {
+        "id": "t3",
+        "name": "Compose SoC architecture",
+        "agent": "architecture_composer",
+        "dependencies": ["t2"],
+    },
+    {
+        "id": "t4",
+        "name": "Explore Pareto frontier",
+        "agent": "moo_explorer",
+        "dependencies": ["t2"],
+    },
+    {
+        "id": "t5",
+        "name": "Assess PPA metrics",
+        "agent": "ppa_assessor",
+        "dependencies": ["t3", "t4"],
+    },
+    {"id": "t6", "name": "Review design", "agent": "critic", "dependencies": ["t5"]},
+    {"id": "t7", "name": "Generate report", "agent": "report_generator", "dependencies": ["t6"]},
+]
+
+
+def default_plan(fast_moo: bool = False) -> list[dict[str, Any]]:
+    """A fresh copy of DEFAULT_PLAN (callers may mutate the task dicts).
+
+    Args:
+        fast_moo: Run the MOO explorer in fast mode (the `--static` demo plan does).
+    """
+    plan = copy.deepcopy(DEFAULT_PLAN)
+    if fast_moo:
+        for task in plan:
+            if task["agent"] == "moo_explorer":
+                task["metadata"] = {"fast_mode": True}
+    return plan
 
 
 # ---------------------------------------------------------------------------
@@ -305,14 +404,23 @@ class PlannerNode:
             if ctx_text:
                 effective_prompt = effective_prompt + "\n\n" + ctx_text
 
+        fallback_reason = ""
         if self.static_plan is not None:
             task_dicts = self.static_plan
         else:
             # Use effective_prompt (with platform context) for this call only
             saved = self.system_prompt
             self.system_prompt = effective_prompt
-            task_dicts = self._plan_with_llm(goal, constraints, use_case, platform)
-            self.system_prompt = saved
+            try:
+                task_dicts = self._plan_with_llm(goal, constraints, use_case, platform)
+            except Exception as exc:
+                # As the critic does: an API, refusal or parse error should not stop the
+                # session. Fall back to the default pipeline and say so in the history.
+                fallback_reason = f"{type(exc).__name__}: {exc}"[:300]
+                logger.warning("LLM planning failed, using the default plan: %s", fallback_reason)
+                task_dicts = default_plan()
+            finally:
+                self.system_prompt = saved
 
         # Honor enable_moo: strip moo_explorer tasks (and their dependents'
         # references) when the user opted out. The default plans and the LLM
@@ -330,12 +438,21 @@ class PlannerNode:
 
         # Build state updates
         updated = set_task_graph(state, graph)
+        if fallback_reason:
+            action = f"Used the default plan ({len(graph.nodes)} tasks): LLM planning failed"
+            rationale = f"LLM planning failed ({fallback_reason}); default pipeline used"
+        else:
+            action = f"Created task graph with {len(graph.nodes)} tasks"
+            rationale = f"Decomposed goal into specialist tasks for: {goal[:100]}"
+        data: dict[str, Any] = {"task_ids": list(graph.nodes.keys())}
+        if fallback_reason:
+            data["fallback_reason"] = fallback_reason
         updated = record_decision(
             updated,
             agent="planner",
-            action=f"Created task graph with {len(graph.nodes)} tasks",
-            rationale=f"Decomposed goal into specialist tasks for: {goal[:100]}",
-            data={"task_ids": list(graph.nodes.keys())},
+            action=action,
+            rationale=rationale,
+            data=data,
         )
         updated["status"] = DesignStatus.EXPLORING.value
 
@@ -356,8 +473,16 @@ class PlannerNode:
         """Call the LLM to generate a plan."""
         user_message = self._build_user_message(goal, constraints, use_case, platform)
 
+        from embodied_ai_architect.llm.client import supports_structured_outputs
+
+        messages = [{"role": "user", "content": user_message}]
+        if supports_structured_outputs(self.llm):
+            # Structured outputs: the API holds the reply to PLAN_SCHEMA.
+            data = self.llm.chat_json(messages, PLAN_SCHEMA, system=self.system_prompt)
+            return parse_plan_json(json.dumps(data))
+
         response = self.llm.chat(  # type: ignore[union-attr]
-            messages=[{"role": "user", "content": user_message}],
+            messages=messages,
             system=self.system_prompt,
         )
 

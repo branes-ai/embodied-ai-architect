@@ -1,11 +1,10 @@
-"""Unified loop assembly — DRAFT sketch for the Loop Convergence milestone.
+"""Unified design loop assembly.
 
-See `docs/plan/roadmap-loop-convergence.md` (Phase 4), `graphs/design_state.py`,
-and `graphs/loop_agents.py`.
-
-This module is a **proposal**, not yet wired into the CLI. It assembles the single
-LangGraph loop over the unified `DesignState`, closing the critic ↔ optimizer cycle
-that today is split across two disjoint graphs:
+See `graphs/design_state.py` and `graphs/loop_agents.py`. This module assembles the
+single LangGraph loop over the unified `DesignState`, closing the critic ↔ optimizer
+cycle. `build_loop_convergence_graph` compiles it as a LangGraph; `branes session
+iterate` runs the same node functions through `loop_trace.run_loop_traced`, which
+records why each step decided what it did:
 
     seed → critic → (route) ──recommend──► recommend → END
                        │
