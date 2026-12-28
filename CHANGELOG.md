@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`branes session iterate --use-llm`** (2026-12-28, PR #253): before, nothing
+  set `llm_available`, so the loop, and `/architect-loop` with it, only ever ran
+  the rule-based critic. The new flag (off by default) makes Claude the critic. It
+  is set again on every run, so a saved value never carries over, and the command
+  exits 1 without `ANTHROPIC_API_KEY`. The trace labels each critic step
+  `critic=llm`, `critic=heuristic` or `critic=heuristic_fallback`. A failed LLM
+  call used to fall back without a word; now it logs a warning and its error
+  appears in the trace.
 - **Loop Convergence epic — COMPLETE: Phases 3 & 4 + tooling** (2026-07-16,
   epic `#203` closed, PRs #230–#235):
   - **Observable loop tracer + steerable acceptance harness** (PR #230) —
@@ -159,6 +167,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     codebase-wide rename and without a runtime import cycle.
 
 ### Fixed
+- **Retired model IDs removed** (2026-12-28, PR #254): Anthropic reported failed
+  requests to the retired `claude-sonnet-4-20250514`. The package already used
+  `claude-sonnet-5-6` (PR #251); the `soc_optimizer` experiment still hard-coded
+  the old ID, and quietly fell back to mock mode when the call failed. It now uses
+  `claude-sonnet-5-6` with `max_tokens=16000`. It reads only the text blocks of a
+  thinking response, on any langchain-core version, and reports a response cut
+  off at `max_tokens` as truncated. An architect abort now ends the run, instead
+  of linting the unchanged RTL and possibly calling the LLM again. The example
+  model IDs in four docs were updated too.
 - **`<silicon>@<profile>` hardware names work in every graphs tool** (2026-12-27,
   PR #251) — the tools advertised names such as `Jetson-Orin-AGX-64GB@15W`, but
   `UnifiedAnalyzer` rejected them. `_analyze_model` now splits off the profile
