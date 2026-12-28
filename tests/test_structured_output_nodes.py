@@ -186,6 +186,25 @@ def test_normalize_change_keeps_per_kind_payloads():
         "extra": 1,
     }
     assert _normalize_change("design_space_edit", _null_change()) == {"value": None}
+    assert _normalize_change("constraint_relaxation", _null_change(**{"from": 5})) == {
+        "to": None,
+        "from": 5,
+    }
+
+
+def test_critic_keeps_relaxation_to_null():
+    data = {
+        "converged": False,
+        "diminishing_returns": False,
+        "analysis": "",
+        "research_citations": [],
+        "issues": [],
+        "deltas": [
+            _delta("constraint_relaxation", "max_cost_usd", _null_change(**{"from": 30}), None)
+        ],
+    }
+    v = Critic(llm_available=True, llm_client=_JsonClient(data)).review(_state())
+    assert [d.change for d in v.deltas] == [{"to": None, "from": 30}]
     assert _normalize_change("remove_variable", {"reason": "x"}) == {}
     assert _normalize_change("add_variable", None) == {}
 
@@ -297,9 +316,10 @@ def test_analyzer_runs_end_to_end_on_structured_outputs():
     client = _PassClient(None)
     scan = CodebaseScanner().scan(fixtures)
     result = CodeAnalyzer(client).analyze(scan, fixtures)
-    assert {id(c["schema"]) for c in client.calls} <= {
-        id(BUILD_CONFIG_SCHEMA),
-        id(ENTRY_POINTS_SCHEMA),
-        id(KERNELS_SCHEMA),
-    }
+    # All three JSON passes went through structured outputs, each with its own schema.
+    assert [c["schema"] for c in client.calls] == [
+        BUILD_CONFIG_SCHEMA,
+        ENTRY_POINTS_SCHEMA,
+        KERNELS_SCHEMA,
+    ]
     assert result is not None

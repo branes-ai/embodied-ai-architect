@@ -277,15 +277,20 @@ CRITIC_VERDICT_SCHEMA: dict[str, Any] = {
 def _normalize_change(kind: str, change: Any) -> dict:
     """Turn a delta's `change` into its per-kind payload.
 
-    Drops null keys (the schema sends every key), decodes `variable_json` into
+    Drops null keys (the schema sends every key) except a required one, decodes
+    `variable_json` into
     `variable`, and empties a remove_variable payload, which takes no keys. A payload
     already in per-kind form passes through unchanged.
     """
     if not isinstance(change, dict):
         return {}
     out = {k: v for k, v in change.items() if v is not None}
+    # Keys a kind requires keep a null value: a design-space edit can set None, and a
+    # relaxation to None lifts the constraint.
     if kind == DeltaKind.DESIGN_SPACE_EDIT.value and "value" in change:
         out["value"] = change["value"]
+    if kind == DeltaKind.CONSTRAINT_RELAXATION.value and "to" in change:
+        out["to"] = change["to"]
     raw_var = out.pop("variable_json", None)
     if raw_var is not None and "variable" not in out:
         import json
