@@ -167,6 +167,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     codebase-wide rename and without a runtime import cycle.
 
 ### Fixed
+- **Chat loop: caching, tool errors, the turn limit and streaming** (2026-12-28,
+  PR #256): fixes from the review of the LLM harness.
+  - The agent sends automatic prompt caching, so the tool definitions, the
+    system prompt and earlier turns are read from cache on each request.
+  - Failed tool results carry `is_error: true`. Executors return
+    `tool_error(...)`, which reads as the same text.
+  - After 10 rounds of tool calls, one more request goes out with tools turned
+    off (`tool_choice: none`), so the turn ends on an answer, not on tool
+    results.
+  - `branes chat` streams the reply.
+  - Every response's tokens are logged and totalled per call site, and every
+    fallback attempt is counted. `branes chat -v` prints them.
+  - After a mid-stream refusal fallback, blocks the API forbids sending back
+    are dropped.
+  - The system prompt names power modes and the precisions TPU-v4, Hailo-8 and
+    Coral-Edge-TPU accept.
+- **Structured outputs for the JSON nodes** (2026-12-28, PR #257): the critic,
+  the planner and the codebase analyzer now request JSON that must match a
+  schema, instead of stripping code fences and calling `json.loads`. An
+  unusable reply drops to each node's fallback. The planner no longer stops
+  `design plan` or `design_soc` on an LLM error; it falls back to the default
+  pipeline, now shared with `--static`, and records why.
 - **Retired model IDs removed** (2026-12-28, PR #254): Anthropic reported failed
   requests to the retired `claude-sonnet-4-20250514`. The package already used
   `claude-sonnet-5-6` (PR #251); the `soc_optimizer` experiment still hard-coded
