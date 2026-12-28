@@ -685,7 +685,7 @@ def create_tool_executors() -> dict[str, Callable]:
                 return tool_error(f"Deployment failed: {result.error}")
 
         except ImportError:
-            return (
+            return tool_error(
                 "Deployment dependencies not installed. "
                 "Install with: pip install embodied-ai-architect[jetson]"
             )

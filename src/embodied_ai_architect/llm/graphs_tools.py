@@ -499,7 +499,7 @@ def get_graphs_tool_definitions() -> list[dict[str, Any]]:
 def _check_graphs_available() -> str | None:
     """Check if graphs package is available."""
     if not HAS_GRAPHS:
-        return (
+        return tool_error(
             "Error: graphs package not installed. "
             "Install from: /home/stillwater/dev/branes/clones/graphs"
         )
@@ -602,7 +602,7 @@ def analyze_model_detailed(
         return json.dumps(output, indent=2)
 
     except Exception as e:
-        return (
+        return tool_error(
             f"Error analyzing {model_name} on {hardware_name}: {str(e)}\n{traceback.format_exc()}"
         )
 
@@ -952,7 +952,7 @@ def estimate_power_consumption(
 def _check_pydantic_available() -> str | None:
     """Check if Pydantic adapters are available."""
     if not HAS_PYDANTIC:
-        return (
+        return tool_error(
             "Error: embodied-schemas or graphs[schemas] not installed. "
             "Install with: pip install embodied-schemas"
         )

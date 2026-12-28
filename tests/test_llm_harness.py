@@ -307,3 +307,18 @@ def test_executor_error_returns_are_tool_failures(tmp_path):
     tools = create_tool_executors()
     result = tools["read_file"](file_path=str(tmp_path / "missing.txt"))
     assert isinstance(result, ToolFailure)
+
+
+def test_deploy_missing_dependency_is_a_tool_failure(monkeypatch):
+    import sys
+
+    from embodied_ai_architect.llm.tool_errors import ToolFailure
+    from embodied_ai_architect.llm.tools import create_tool_executors
+
+    # A None entry in sys.modules makes `import` raise ImportError.
+    monkeypatch.setitem(sys.modules, "embodied_ai_architect.agents.deployment", None)
+    result = create_tool_executors()["deploy_model"](
+        model_path="m.pt", input_shape=[1, 3, 224, 224]
+    )
+    assert isinstance(result, ToolFailure)
+    assert "not installed" in result
