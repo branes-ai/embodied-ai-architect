@@ -104,7 +104,13 @@ ten, nine are fixed and one was declined.
 
 ### Open
 
-- The new schemas have not been sent to the live API. A schema the API rejects
-  would show up as a fallback in the trace or the logs.
+- Live check after the merge (`claude-sonnet-5-6`, about $0.08): each of the five
+  schemas went through its real node once, and the API accepted all five the first
+  time.
+  - The critic answered with `source=llm` and four deltas that passed their payload
+    checks.
+  - The planner returned a 7-task plan, with no fallback.
+  - The analyzer found 4 kernels in the `cpp_drone` fixture.
+  - None of the calls was cached, as expected for one-off calls.
 - The legacy `reason_node`, the research decomposer and the SoC architect node
   still parse JSON from text.
