@@ -263,3 +263,47 @@ def test_turn_limit_gets_a_closing_reply_without_tools():
     last_results = agent.messages[-2]["content"]
     assert last_results[-1] == {"type": "text", "text": TOOL_LIMIT_NOTE}
     assert agent.messages[-1]["role"] == "assistant"
+
+
+def test_usage_sums_every_fallback_attempt():
+    usage = SimpleNamespace(
+        input_tokens=200,
+        output_tokens=40,
+        cache_read_input_tokens=0,
+        cache_creation_input_tokens=0,
+        iterations=[
+            {"type": "message", "input_tokens": 100, "output_tokens": 0},
+            {
+                "type": "fallback_message",
+                "input_tokens": 200,
+                "output_tokens": 40,
+                "cache_read_input_tokens": 7,
+                "cache_creation_input_tokens": 0,
+            },
+        ],
+    )
+    c, _ = _client([_message([_Block(type="text", text="a")], usage=usage)])
+    r = c.chat([{"role": "user", "content": "x"}])
+    assert r.usage == {"input": 300, "output": 40, "cache_read": 7, "cache_write": 0}
+    assert c.usage["requests"] == 1
+
+
+def test_returned_tool_failure_is_flagged():
+    from embodied_ai_architect.llm.tool_errors import tool_error
+
+    llm = _ScriptedLLM([_tool_reply("analyze"), _final()])
+    agent = _agent(llm, {"analyze": lambda: tool_error("Error analyzing model: not found")})
+    agent.run("go")
+    block = agent.messages[2]["content"][0]
+    assert block["is_error"] is True
+    assert block["content"] == "Error analyzing model: not found"
+    assert type(block["content"]) is str  # sent as plain text
+
+
+def test_executor_error_returns_are_tool_failures(tmp_path):
+    from embodied_ai_architect.llm.tool_errors import ToolFailure
+    from embodied_ai_architect.llm.tools import create_tool_executors
+
+    tools = create_tool_executors()
+    result = tools["read_file"](file_path=str(tmp_path / "missing.txt"))
+    assert isinstance(result, ToolFailure)

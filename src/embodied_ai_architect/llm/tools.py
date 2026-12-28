@@ -12,6 +12,7 @@ from typing import Any, Callable
 from embodied_ai_architect.agents.model_analyzer import ModelAnalyzerAgent
 from embodied_ai_architect.agents.hardware_profile import HardwareProfileAgent
 from embodied_ai_architect.agents.benchmark import BenchmarkAgent
+from embodied_ai_architect.llm.tool_errors import tool_error
 
 # Import graphs tools (optional dependency)
 try:
@@ -516,9 +517,9 @@ def create_tool_executors() -> dict[str, Callable]:
             if result.success:
                 return json.dumps(result.data, indent=2, default=str)
             else:
-                return f"Error analyzing model: {result.error}"
+                return tool_error(f"Error analyzing model: {result.error}")
         except Exception as e:
-            return f"Error: {str(e)}\n{traceback.format_exc()}"
+            return tool_error(f"Error: {str(e)}\n{traceback.format_exc()}")
 
     def recommend_hardware(
         model_analysis: dict,
@@ -553,9 +554,9 @@ def create_tool_executors() -> dict[str, Callable]:
             if result.success:
                 return json.dumps(result.data, indent=2, default=str)
             else:
-                return f"Error getting hardware recommendations: {result.error}"
+                return tool_error(f"Error getting hardware recommendations: {result.error}")
         except Exception as e:
-            return f"Error: {str(e)}\n{traceback.format_exc()}"
+            return tool_error(f"Error: {str(e)}\n{traceback.format_exc()}")
 
     def run_benchmark(
         model_path: str,
@@ -579,9 +580,9 @@ def create_tool_executors() -> dict[str, Callable]:
             if result.success:
                 return json.dumps(result.data, indent=2, default=str)
             else:
-                return f"Error running benchmark: {result.error}"
+                return tool_error(f"Error running benchmark: {result.error}")
         except Exception as e:
-            return f"Error: {str(e)}\n{traceback.format_exc()}"
+            return tool_error(f"Error: {str(e)}\n{traceback.format_exc()}")
 
     def list_files(
         directory: str = ".",
@@ -591,7 +592,7 @@ def create_tool_executors() -> dict[str, Callable]:
         try:
             path = Path(directory).expanduser().resolve()
             if not path.exists():
-                return f"Directory not found: {directory}"
+                return tool_error(f"Directory not found: {directory}")
 
             if pattern:
                 files = list(path.glob(pattern))
@@ -612,7 +613,7 @@ def create_tool_executors() -> dict[str, Callable]:
 
             return "\n".join(result) if result else "Directory is empty"
         except Exception as e:
-            return f"Error listing files: {str(e)}"
+            return tool_error(f"Error listing files: {str(e)}")
 
     def read_file(
         file_path: str,
@@ -622,15 +623,15 @@ def create_tool_executors() -> dict[str, Callable]:
         try:
             path = Path(file_path).expanduser().resolve()
             if not path.exists():
-                return f"File not found: {file_path}"
+                return tool_error(f"File not found: {file_path}")
 
             if not path.is_file():
-                return f"Not a file: {file_path}"
+                return tool_error(f"Not a file: {file_path}")
 
             # Check file size
             size = path.stat().st_size
             if size > 1_000_000:  # 1MB limit
-                return f"File too large ({size:,} bytes). Maximum size is 1MB."
+                return tool_error(f"File too large ({size:,} bytes). Maximum size is 1MB.")
 
             with open(path, "r", encoding="utf-8", errors="replace") as f:
                 lines = f.readlines()[:max_lines]
@@ -641,7 +642,7 @@ def create_tool_executors() -> dict[str, Callable]:
 
             return content
         except Exception as e:
-            return f"Error reading file: {str(e)}"
+            return tool_error(f"Error reading file: {str(e)}")
 
     def deploy_model(
         model_path: str,
@@ -681,7 +682,7 @@ def create_tool_executors() -> dict[str, Callable]:
             if result.success:
                 return json.dumps(result.data, indent=2, default=str)
             else:
-                return f"Deployment failed: {result.error}"
+                return tool_error(f"Deployment failed: {result.error}")
 
         except ImportError:
             return (
@@ -689,7 +690,7 @@ def create_tool_executors() -> dict[str, Callable]:
                 "Install with: pip install embodied-ai-architect[jetson]"
             )
         except Exception as e:
-            return f"Error: {str(e)}\n{traceback.format_exc()}"
+            return tool_error(f"Error: {str(e)}\n{traceback.format_exc()}")
 
     executors = {
         "analyze_model": analyze_model,

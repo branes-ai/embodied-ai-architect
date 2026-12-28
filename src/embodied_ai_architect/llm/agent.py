@@ -7,6 +7,7 @@ reason about user requests and call tools to accomplish tasks.
 from typing import Any, Callable
 
 from .client import LLMClient, LLMResponse
+from .tool_errors import ToolFailure
 from .tools import get_tool_definitions, create_tool_executors
 
 SYSTEM_PROMPT = """\
@@ -311,7 +312,9 @@ class ArchitectAgent:
 
         try:
             executor = self.tools[name]
-            return str(executor(**args)), False
+            result = executor(**args)
+            # Executors report most failures by returning tool_error(...) text.
+            return str(result), isinstance(result, ToolFailure)
         except Exception as e:
             return f"Error executing {name}: {str(e)}", True
 
