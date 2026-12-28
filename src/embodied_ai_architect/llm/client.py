@@ -100,16 +100,37 @@ def reset_usage_totals() -> None:
         _usage_by_label.clear()
 
 
+def _token_counts(u: Any) -> dict[str, int]:
+    def get(name: str) -> int:
+        v = u.get(name) if isinstance(u, dict) else getattr(u, name, 0)
+        return int(v or 0)
+
+    return {
+        "input": get("input_tokens"),
+        "output": get("output_tokens"),
+        "cache_read": get("cache_read_input_tokens"),
+        "cache_write": get("cache_creation_input_tokens"),
+    }
+
+
 def _usage_of(message: Any) -> dict[str, int]:
+    """Token usage of a response, every attempt included.
+
+    After a server-side fallback, the top-level counts describe only the attempt that
+    answered; `usage.iterations` lists each attempt, declined ones included, and those
+    can be billed. So sum the iterations when present, else take the top-level counts.
+    """
     u = getattr(message, "usage", None)
     if u is None:
         return {}
-    return {
-        "input": int(getattr(u, "input_tokens", 0) or 0),
-        "output": int(getattr(u, "output_tokens", 0) or 0),
-        "cache_read": int(getattr(u, "cache_read_input_tokens", 0) or 0),
-        "cache_write": int(getattr(u, "cache_creation_input_tokens", 0) or 0),
-    }
+    iterations = u.get("iterations") if isinstance(u, dict) else getattr(u, "iterations", None)
+    if iterations:
+        total = {k: 0 for k in ("input", "output", "cache_read", "cache_write")}
+        for it in iterations:
+            for k, v in _token_counts(it).items():
+                total[k] += v
+        return total
+    return _token_counts(u)
 
 
 def _sanitize_after_fallback(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:

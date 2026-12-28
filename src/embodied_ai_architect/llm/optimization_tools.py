@@ -19,6 +19,8 @@ import json
 import traceback
 from typing import Any, Callable
 
+from embodied_ai_architect.llm.tool_errors import tool_error
+
 
 def get_optimization_tool_definitions() -> list[dict[str, Any]]:
     """Get tool definitions for optimization in Anthropic format."""
@@ -320,7 +322,7 @@ def create_optimization_tool_executors() -> dict[str, Callable]:
             return json.dumps(output, indent=2, default=str)
 
         except Exception as e:
-            return f"Error: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error: {e}\n{traceback.format_exc()}")
 
     def get_pareto_front(top_n: int = 5) -> str:
         """Get Pareto front from last exploration."""
@@ -532,7 +534,7 @@ def create_optimization_tool_executors() -> dict[str, Callable]:
             return json.dumps(output, indent=2, default=str)
 
         except Exception as e:
-            return f"Error: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error: {e}\n{traceback.format_exc()}")
 
     return {
         "explore_design_space": explore_design_space,
