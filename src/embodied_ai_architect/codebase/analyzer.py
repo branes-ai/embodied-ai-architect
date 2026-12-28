@@ -24,6 +24,91 @@ logger = logging.getLogger(__name__)
 MAX_CONTENT_PER_PASS = 48_000
 
 
+def _obj(properties: dict[str, Any]) -> dict[str, Any]:
+    """A structured-output object: every property required, no others allowed."""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+_STRINGS = {"type": "array", "items": {"type": "string"}}
+
+# Structured-output schemas for the JSON passes (LLMClient.chat_json).
+BUILD_CONFIG_SCHEMA = _obj(
+    {
+        "build_system": {"type": "string"},
+        "dependencies": _STRINGS,
+        "project_type": {
+            "type": "string",
+            "enum": ["ml_app", "embedded_app", "hybrid", "library", "unknown"],
+        },
+        "key_frameworks": _STRINGS,
+    }
+)
+
+ENTRY_POINTS_SCHEMA = _obj(
+    {
+        "pipeline_stages": {
+            "type": "array",
+            "items": _obj(
+                {
+                    "name": {"type": "string"},
+                    "description": {"type": "string"},
+                    "source_file": {"type": "string"},
+                }
+            ),
+        },
+        "execution_model": {
+            "type": "string",
+            "enum": ["sequential", "multi_rate", "event_driven", "unknown"],
+        },
+        "main_loop_frequency_hz": {"type": "number"},
+    }
+)
+
+KERNELS_SCHEMA = _obj(
+    {
+        "kernels": {
+            "type": "array",
+            "items": _obj(
+                {
+                    "name": {"type": "string"},
+                    "source_file": {"type": "string"},
+                    "line_range": {"type": "array", "items": {"type": "integer"}},
+                    "kernel_type": {
+                        "type": "string",
+                        "enum": [
+                            "ml_inference",
+                            "signal_processing",
+                            "control_loop",
+                            "image_processing",
+                            "sensor_fusion",
+                            "io_bound",
+                            "general_compute",
+                        ],
+                    },
+                    "estimated_ops_per_invocation": {"type": "number"},
+                    "data_types": _STRINGS,
+                    "parallelism": {
+                        "type": "string",
+                        "enum": ["data_parallel", "pipeline", "sequential"],
+                    },
+                    "memory_access_pattern": {
+                        "type": "string",
+                        "enum": ["streaming", "random", "reuse_heavy"],
+                    },
+                    "invocation_frequency_hz": {"type": "number"},
+                    "frameworks": _STRINGS,
+                }
+            ),
+        }
+    }
+)
+
+
 class CodeAnalyzer:
     """Multi-pass LLM code analyzer.
 
@@ -115,9 +200,9 @@ class CodeAnalyzer:
             file_contents,
         )
 
-        raw = self._call_llm(prompt)
-        return self._parse_json(
-            raw,
+        return self._llm_json(
+            prompt,
+            BUILD_CONFIG_SCHEMA,
             default={
                 "build_system": scan.build_system,
                 "dependencies": scan.dependencies,
@@ -155,9 +240,9 @@ class CodeAnalyzer:
             file_contents,
         )
 
-        raw = self._call_llm(prompt)
-        return self._parse_json(
-            raw,
+        return self._llm_json(
+            prompt,
+            ENTRY_POINTS_SCHEMA,
             default={
                 "pipeline_stages": [],
                 "execution_model": "unknown",
@@ -188,8 +273,8 @@ class CodeAnalyzer:
             "You are extracting computational kernels from source code.",
             (
                 f"Known pipeline stages: {stages_desc}\n\n"
-                "For each computationally significant function/region, return a JSON list "
-                "of kernel objects with these fields:\n"
+                "For each computationally significant function/region, return a kernel "
+                'object, as a JSON list or as {"kernels": [...]}, with these fields:\n'
                 '- "name": string (function or kernel name)\n'
                 '- "source_file": string (relative file path)\n'
                 '- "line_range": [start, end]\n'
@@ -203,13 +288,12 @@ class CodeAnalyzer:
                 '- "memory_access_pattern": one of "streaming", "random", "reuse_heavy"\n'
                 '- "invocation_frequency_hz": float (0 if unknown)\n'
                 '- "frameworks": list of frameworks used (e.g., ["pytorch", "opencv"])\n'
-                "\nReturn ONLY a valid JSON list, no markdown fences."
+                "\nReturn ONLY valid JSON, no markdown fences."
             ),
             file_contents,
         )
 
-        raw = self._call_llm(prompt)
-        result = self._parse_json(raw, default=[])
+        result = self._llm_json(prompt, KERNELS_SCHEMA, default=[])
         if isinstance(result, dict):
             result = result.get("kernels", [])
         return result if isinstance(result, list) else []
@@ -365,6 +449,21 @@ class CodeAnalyzer:
             parts.append(content)
             parts.append("")
         return "\n".join(parts)
+
+    def _llm_json(self, prompt: str, schema: dict[str, Any], default: Any) -> Any:
+        """One pass's JSON: structured outputs when the client has them, else parsed text.
+
+        Any failure (API error, refusal, cut-off or unmatched output) returns `default`.
+        """
+        from embodied_ai_architect.llm.client import supports_structured_outputs
+
+        if supports_structured_outputs(self.llm):
+            try:
+                return self.llm.chat_json([{"role": "user", "content": prompt}], schema)
+            except Exception as e:
+                logger.error("LLM call failed: %s", e)
+                return default
+        return self._parse_json(self._call_llm(prompt), default=default)
 
     def _call_llm(self, prompt: str) -> str:
         """Call the LLM and return the text response."""
