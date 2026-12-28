@@ -23,6 +23,7 @@ a boundary, not on the engine internals — the key structural move of this mile
 
 from __future__ import annotations
 
+import logging
 from abc import ABC
 from typing import Any, Callable, Optional
 
@@ -46,6 +47,8 @@ from embodied_ai_architect.graphs.design_state import (
 # (pareto_points, pareto_frontier_history, moo_results, hypervolume_history, sensitivity,
 # atlas, ...). This is the boundary that turns the MOO engine from "the loop" into "a tool".
 MooTool = Callable[[DesignState], dict]
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -71,6 +74,13 @@ class CriticVerdict(BaseModel):
     )
     analysis: str = Field(default="", description="Human-readable rationale")
     research_citations: list[str] = Field(default_factory=list)
+    source: str = Field(
+        default="heuristic",
+        description="Which path produced the verdict: llm, heuristic, or heuristic_fallback",
+    )
+    fallback_reason: str = Field(
+        default="", description="Why the LLM path failed, when source is heuristic_fallback"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -170,9 +180,16 @@ class Critic(ReasoningAgent):
         """Single review pass. Never raises — falls back to heuristic on any LLM error."""
         if self.llm_available:
             try:
-                return self._review_with_llm(state)
-            except Exception:  # pragma: no cover - parity with reason_node fallback
-                pass
+                verdict = self._review_with_llm(state)
+                verdict.source = "llm"
+                return verdict
+            except Exception as exc:  # parity with reason_node fallback
+                reason = f"{type(exc).__name__}: {exc}"
+                logger.warning("LLM critic failed, using heuristic critic: %s", reason)
+                verdict = self._review_heuristic(state)
+                verdict.source = "heuristic_fallback"
+                verdict.fallback_reason = reason[:300]
+                return verdict
         return self._review_heuristic(state)
 
     # -- LLM path -----------------------------------------------------------
@@ -450,6 +467,8 @@ def critic_node(state: DesignState) -> dict:
         "critic_diminishing_returns": verdict.diminishing_returns,
         "analysis": verdict.analysis,
         "research_citations": verdict.research_citations,
+        "critic_source": verdict.source,
+        "critic_fallback_reason": verdict.fallback_reason,
     }
 
 

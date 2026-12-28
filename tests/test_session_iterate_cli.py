@@ -88,3 +88,91 @@ def test_iterate_requires_target(store: SessionStore) -> None:
     result = CliRunner().invoke(session, ["iterate"])
     assert result.exit_code == 0
     assert "Provide a session ID or use --latest" in result.output
+
+
+# --- --use-llm: which critic runs, and that the choice is visible ------------------
+
+
+class _StubResp:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+
+class _StubLLMClient:
+    """Stands in for LLMClient: returns a valid, empty critic verdict."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+    def chat(self, messages, system):
+        return _StubResp('{"converged": false, "analysis": "stub critic", "issues": []}')
+
+
+class _FailingLLMClient(_StubLLMClient):
+    def chat(self, messages, system):
+        raise RuntimeError("api down")
+
+
+def _patch_moo(monkeypatch: pytest.MonkeyPatch) -> None:
+    import embodied_ai_architect.graphs.loop_convergence_graph as lcg
+
+    monkeypatch.setattr(lcg, "make_moo_engine_tool", _fake_moo_tool_factory)
+
+
+def test_default_uses_heuristic_critic_and_clears_persisted_flag(
+    store: SessionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _patch_moo(monkeypatch)
+    sid = _seed_session(store)
+    state = store.load(sid)
+    state["llm_available"] = True  # left over from an earlier --use-llm run
+    store.save(state)
+
+    result = CliRunner().invoke(session, ["iterate", sid])
+
+    assert result.exit_code == 0, result.output
+    assert "critic=heuristic" in result.output
+    assert "critic=llm" not in result.output
+    assert store.load(sid)["llm_available"] is False
+
+
+def test_use_llm_without_key_exits(store: SessionStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_moo(monkeypatch)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    sid = _seed_session(store)
+
+    result = CliRunner().invoke(session, ["iterate", sid, "--use-llm"])
+
+    assert result.exit_code == 1
+    assert "ANTHROPIC_API_KEY" in result.output
+
+
+def test_use_llm_runs_llm_critic(store: SessionStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    import embodied_ai_architect.llm.client as client_mod
+
+    _patch_moo(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(client_mod, "LLMClient", _StubLLMClient)
+    sid = _seed_session(store)
+
+    result = CliRunner().invoke(session, ["iterate", sid, "--use-llm"])
+
+    assert result.exit_code == 0, result.output
+    assert "critic=llm" in result.output
+    assert "stub critic" in result.output
+    assert store.load(sid)["llm_available"] is True
+
+
+def test_use_llm_failure_is_reported(store: SessionStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    import embodied_ai_architect.llm.client as client_mod
+
+    _patch_moo(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(client_mod, "LLMClient", _FailingLLMClient)
+    sid = _seed_session(store)
+
+    result = CliRunner().invoke(session, ["iterate", sid, "--use-llm"])
+
+    assert result.exit_code == 0, result.output
+    assert "critic=heuristic_fallback" in result.output
+    assert "api down" in result.output

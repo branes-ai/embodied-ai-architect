@@ -401,6 +401,8 @@ class DesignState(TypedDict, total=False):
     should_iterate: bool
     critic_diminishing_returns: bool  # critic judged further iteration won't help (S12)
     llm_available: bool  # gates the reasoning agents' LLM path (read by critic_node)
+    critic_source: str  # llm | heuristic | heuristic_fallback (written by critic_node)
+    critic_fallback_reason: str  # why the LLM critic fell back, when it did
 
     # --- History / governance / cost (SoCDesignState) ---
     history: list[dict]  # DesignDecision entries

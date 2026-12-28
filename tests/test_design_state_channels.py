@@ -63,6 +63,8 @@ NODE_WRITES: dict[str, set[str]] = {
         "critic_diminishing_returns",
         "analysis",
         "research_citations",
+        "critic_source",
+        "critic_fallback_reason",
     },
     "optimizer_node": {
         "design_space_config",

@@ -142,11 +142,21 @@ def test_llm_error_falls_back_to_heuristic() -> None:
     v = critic.review(_state())
     # heuristic derives a power issue from the failing verdict
     assert any(i.metric == MetricAxis.POWER for i in v.issues)
+    # ...and the fallback is visible, not silent
+    assert v.source == "heuristic_fallback"
+    assert "RuntimeError: boom" in v.fallback_reason
 
 
 def test_no_key_uses_heuristic() -> None:
     v = Critic(llm_available=False).review(_state())
     assert any(i.metric == MetricAxis.POWER for i in v.issues)
+    assert v.source == "heuristic"
+    assert v.fallback_reason == ""
+
+
+def test_llm_verdict_is_marked_llm() -> None:
+    v = _critic(json.dumps({"converged": False, "issues": [], "deltas": []})).review(_state())
+    assert v.source == "llm"
 
 
 def test_delta_links_survive_skipped_issue() -> None:

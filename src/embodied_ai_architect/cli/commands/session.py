@@ -6,6 +6,7 @@ and Claude Code skill access to LangGraph state.
 """
 
 import json
+import os
 
 import click
 from rich.console import Console
@@ -293,18 +294,28 @@ def session_delete(ctx, session_id, yes):
 @click.argument("session_id", required=False)
 @click.option("--latest", is_flag=True, help="Iterate the most recent session")
 @click.option("--iterations", "-n", default=1, show_default=True, help="Loop iterations to run")
+@click.option(
+    "--use-llm/--no-llm",
+    default=False,
+    show_default=True,
+    help="Use Claude as the critic (requires ANTHROPIC_API_KEY); otherwise the rule-based critic",
+)
 @click.pass_context
-def session_iterate(ctx, session_id, latest, iterations):
+def session_iterate(ctx, session_id, latest, iterations, use_llm):
     """Run the unified loop-convergence loop over a saved session (S11).
 
     Runs the critic -> optimize -> evaluate loop for N iterations, mutates the
     persisted DesignState, and prints the reasoning trace (what each agent did and
     why). This is the code-level iteration the `architect-loop` skill invokes.
 
+    With --use-llm the critic is Claude; if a call fails, that review falls back to
+    the rule-based critic and the trace says so (critic=heuristic_fallback).
+
     \\b
     Examples:
       branes session iterate --latest
       branes session iterate soc_abc123 -n 3
+      branes session iterate --latest --use-llm
     """
     from embodied_ai_architect.graphs.design_state import open_issues
     from embodied_ai_architect.graphs.loop_convergence_graph import make_moo_engine_tool
@@ -322,6 +333,12 @@ def session_iterate(ctx, session_id, latest, iterations):
     if not state:
         console.print("[yellow]No matching session. Start one first.[/yellow]")
         return
+
+    if use_llm and not os.environ.get("ANTHROPIC_API_KEY"):
+        console.print("[red]--use-llm needs ANTHROPIC_API_KEY set.[/red]")
+        ctx.exit(1)
+    # Set on every run, so a flag persisted by an earlier run never carries over.
+    state["llm_available"] = use_llm
 
     # Real MOO engine, wrapped so an engine / optional-dependency error degrades to
     # a no-op instead of aborting the iteration.
