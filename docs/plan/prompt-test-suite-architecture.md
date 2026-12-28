@@ -321,7 +321,7 @@ Live API tests consume API credits. Strategies:
 {
     "test_run_id": "uuid",
     "timestamp": "ISO8601",
-    "model": "claude-sonnet-4-20250514",
+    "model": "claude-sonnet-5-6",
     "test_cases": [
         {
             "name": "latency_pass_easy",

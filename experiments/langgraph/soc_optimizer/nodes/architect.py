@@ -164,8 +164,9 @@ def create_architect_node(
                 {"role": "user", "content": user_prompt}
             ])
 
-            # Extract Verilog from response
-            new_rtl = extract_verilog(response.content)
+            # Extract Verilog from response. With thinking on, .content is a list of
+            # blocks (thinking, text); .text joins just the text blocks.
+            new_rtl = extract_verilog(response.text)
 
             if new_rtl and new_rtl != state["rtl_code"]:
                 step.success = True

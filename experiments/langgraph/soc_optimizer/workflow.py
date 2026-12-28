@@ -631,8 +631,10 @@ def run_langgraph_optimization(
     if use_llm:
         try:
             from langchain_anthropic import ChatAnthropic
-            llm_client = ChatAnthropic(model="claude-sonnet-4-20250514")
-            print("Using Claude Sonnet for architect node")
+            # Sonnet 5.6 thinks on every call and thinking counts toward max_tokens;
+            # 16000 bounds a non-streaming call (ChatAnthropic's default is 128000).
+            llm_client = ChatAnthropic(model="claude-sonnet-5-6", max_tokens=16000)
+            print("Using Claude Sonnet 5.6 for architect node")
         except ImportError:
             print("Warning: langchain-anthropic not installed, using mock mode")
         except Exception as e:

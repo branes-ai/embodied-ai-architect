@@ -51,7 +51,7 @@ Wrapper for the Claude API with tool use support:
 ```python
 from embodied_ai_architect.llm import LLMClient
 
-client = LLMClient(model="claude-sonnet-4-20250514")
+client = LLMClient()  # defaults to claude-sonnet-5-6
 response = client.chat(
     messages=[{"role": "user", "content": "Hello"}],
     tools=[...],  # Tool definitions
@@ -238,7 +238,7 @@ This is about 5x slower than the estimated Jetson Orin Nano performance.
 branes chat --help
 
 Options:
-  --model TEXT   Claude model to use [default: claude-sonnet-4-20250514]
+  --model TEXT   Claude model to use (default: claude-sonnet-5-6)
   -v, --verbose  Show detailed tool execution info
 ```
 
