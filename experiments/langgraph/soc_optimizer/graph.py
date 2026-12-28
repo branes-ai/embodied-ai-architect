@@ -96,8 +96,17 @@ def build_soc_optimizer_graph(
 
     # =========== Edge Definitions ===========
 
-    # Architect -> always lint the proposed changes
-    workflow.add_edge("architect", "linter")
+    # Architect -> lint the proposed changes, or stop if the architect aborted
+    # (no baseline, LLM error, truncated or unusable response). Linting the
+    # unchanged RTL after an abort would only send the same design back around.
+    workflow.add_conditional_edges(
+        "architect",
+        lambda s: s["next_action"],
+        {
+            ActionType.LINT.value: "linter",
+            ActionType.ABORT.value: END,
+        }
+    )
 
     # Linter -> conditional routing
     workflow.add_conditional_edges(
