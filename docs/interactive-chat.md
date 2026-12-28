@@ -62,7 +62,7 @@ response = client.chat(
 Features:
 - Automatic API key detection from `ANTHROPIC_API_KEY`
 - Tool call parsing into structured `ToolCall` objects
-- Streaming support via `stream_chat()`
+- Streaming: `chat(..., on_text=callback)` streams the reply and still returns tool calls
 
 ### Tool Definitions (`llm/tools.py`)
 

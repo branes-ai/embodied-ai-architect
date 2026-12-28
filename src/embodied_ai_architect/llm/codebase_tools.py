@@ -172,7 +172,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
             scan_result = scanner.scan(path)
 
             # Analyze
-            llm = LLMClient()
+            llm = LLMClient(label="codebase")
             analyzer = CodeAnalyzer(llm)
             analysis = analyzer.analyze(scan_result, path)
 
@@ -214,7 +214,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
                 from embodied_ai_architect.llm.client import LLMClient
                 from embodied_ai_architect.codebase.analyzer import CodeAnalyzer
 
-                llm = LLMClient()
+                llm = LLMClient(label="codebase")
                 analyzer = CodeAnalyzer(llm)
                 analysis = analyzer.analyze(scan_result, path)
             except (ImportError, Exception):
@@ -296,7 +296,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
             # Scan + analyze
             scanner = CodebaseScanner()
             scan_result = scanner.scan(path)
-            llm = LLMClient()
+            llm = LLMClient(label="codebase")
             analyzer = CodeAnalyzer(llm)
             analysis = analyzer.analyze(scan_result, path)
 

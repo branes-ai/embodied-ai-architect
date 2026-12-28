@@ -80,7 +80,7 @@ class CodebaseAnalyzerAgent(BaseAgent):
                     from embodied_ai_architect.llm.client import LLMClient
                     from embodied_ai_architect.codebase.analyzer import CodeAnalyzer
 
-                    llm = LLMClient()
+                    llm = LLMClient(label="codebase")
                     analyzer = CodeAnalyzer(llm)
                     analysis = analyzer.analyze(scan_result, project_path)
                     result_data["analysis"] = analysis.model_dump()
