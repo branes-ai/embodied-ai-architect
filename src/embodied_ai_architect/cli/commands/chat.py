@@ -6,9 +6,11 @@ and run benchmarks.
 """
 
 import click
-from rich.console import Console
+from rich.console import Console, Group
+from rich.live import Live
 from rich.markdown import Markdown
 from rich.panel import Panel
+from rich.spinner import Spinner
 from rich.text import Text
 
 console = Console()
@@ -73,7 +75,7 @@ def chat(ctx, model: str, verbose: bool):
 
     # Initialize agent
     try:
-        llm = LLMClient(model=model)
+        llm = LLMClient(model=model, label="chat")
         agent = ArchitectAgent(llm=llm, verbose=verbose)
     except Exception as e:
         console.print(f"[red]Failed to initialize agent:[/red] {e}")
@@ -180,51 +182,79 @@ def _maybe_enrich_with_platform_context(user_input: str, console, verbose: bool)
 def _run_agent_turn(agent, user_input: str, verbose: bool) -> None:
     """Run one turn of agent interaction with live updates.
 
+    The reply streams in as it is written. While the model thinks or a tool runs, a
+    spinner shows; tool calls print above it as they start and finish.
+
     Args:
         agent: The ArchitectAgent instance
         user_input: User's message
-        verbose: Whether to show detailed info
+        verbose: Whether to show detailed info (including token usage)
     """
-    Text()
-    current_tool = None
+    from embodied_ai_architect.llm.client import usage_totals
 
-    def on_tool_start(name: str, args: dict) -> None:
-        nonlocal current_tool
-        current_tool = name
+    header = Text("Architect:", style="bold blue")
+    spinner = Spinner("dots", text=Text("Thinking...", style="bold blue"))
+    buffer: list[str] = []
+    before = usage_totals()
 
-        # Show tool execution
-        args_preview = ", ".join(f"{k}={_truncate(str(v), 30)}" for k, v in args.items())
-        console.print(f"  [dim]▶ {name}({args_preview})[/dim]")
+    with Live(spinner, console=console, refresh_per_second=8) as live:
 
-    def on_tool_end(name: str, result: str) -> None:
-        # Show brief result
-        result_preview = _truncate(result.replace("\n", " "), 60)
-        if "Error" in result:
-            console.print(f"  [red]✗ {result_preview}[/red]")
-        else:
-            console.print(f"  [green]✓ {result_preview}[/green]")
+        def on_text(delta: str) -> None:
+            buffer.append(delta)
+            live.update(Group(header, Markdown("".join(buffer))))
 
-    def on_thinking(text: str) -> None:
-        if verbose and text.strip():
-            console.print(f"  [dim italic]{_truncate(text, 100)}[/dim italic]")
+        def on_tool_start(name: str, args: dict) -> None:
+            # Text that came with the tool calls is commentary, not the answer.
+            buffer.clear()
+            live.update(spinner)
+            args_preview = ", ".join(f"{k}={_truncate(str(v), 30)}" for k, v in args.items())
+            live.console.print(f"  [dim]▶ {name}({args_preview})[/dim]")
 
-    # Show thinking spinner
-    with console.status("[bold blue]Thinking...", spinner="dots"):
+        def on_tool_end(name: str, result: str) -> None:
+            result_preview = _truncate(result.replace("\n", " "), 60)
+            if "Error" in result:
+                live.console.print(f"  [red]✗ {result_preview}[/red]")
+            else:
+                live.console.print(f"  [green]✓ {result_preview}[/green]")
+
+        def on_thinking(text: str) -> None:
+            if verbose and text.strip():
+                live.console.print(f"  [dim italic]{_truncate(text, 100)}[/dim italic]")
+
         try:
             response = agent.run(
                 user_input,
                 on_tool_start=on_tool_start,
                 on_tool_end=on_tool_end,
                 on_thinking=on_thinking,
+                on_text=on_text,
             )
         except Exception as e:
+            live.update(Text(""))
             console.print(f"[red]Error: {e}[/red]")
             return
 
-    # Print response
-    console.print()
-    console.print("[bold blue]Architect:[/bold blue]")
-    console.print(Markdown(response))
+        # The returned text is the answer of record (a refusal notice replaces any
+        # streamed text), so the final frame shows it.
+        live.update(Group(header, Markdown(response)))
+
+    if verbose:
+        console.print()
+        _print_usage(before, usage_totals())
+
+
+def _print_usage(before: dict, after: dict) -> None:
+    """Print this turn's token usage per client label (chat, and any tool's own client)."""
+    for label, totals in sorted(after.items()):
+        prev = before.get(label, {})
+        d = {k: totals.get(k, 0) - prev.get(k, 0) for k in totals}
+        if not d.get("requests"):
+            continue
+        console.print(
+            f"  [dim]tokens ({label}): {d['requests']} request(s), input {d['input']}, "
+            f"output {d['output']}, cache read {d['cache_read']}, "
+            f"cache write {d['cache_write']}[/dim]"
+        )
 
 
 def _show_help() -> None:

@@ -101,7 +101,7 @@ def codebase_analyze(ctx, project_path: str):
             console.print(f"  Build system: {scan_result.build_system}")
             console.print("[bold]Running LLM analysis (4 passes)...[/bold]")
 
-        llm = LLMClient()
+        llm = LLMClient(label="codebase")
         analyzer = CodeAnalyzer(llm)
         analysis = analyzer.analyze(scan_result, path)
 
@@ -355,7 +355,7 @@ def codebase_design(
         # 2. Analyze (uses LLM)
         if not json_output:
             console.print("[cyan]Analyzing[/cyan] (this calls the LLM) ...")
-        llm = LLMClient()
+        llm = LLMClient(label="codebase")
         analyzer = CodeAnalyzer(llm)
         analysis = analyzer.analyze(scan_result, project_root)
 

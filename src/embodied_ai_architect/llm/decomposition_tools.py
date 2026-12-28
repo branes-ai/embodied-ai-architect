@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import traceback
 from typing import Any, Callable
+from embodied_ai_architect.llm.tool_errors import tool_error
 
 
 def get_decomposition_tool_definitions() -> list[dict[str, Any]]:
@@ -220,7 +221,7 @@ def create_decomposition_tool_executors(
             }
             return json.dumps(result, indent=2)
         except Exception as e:
-            return f"Error decomposing mission: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error decomposing mission: {e}\n{traceback.format_exc()}")
 
     def retrieve_research(
         tags: list[str] | None = None,
@@ -276,7 +277,7 @@ def create_decomposition_tool_executors(
             }
             return json.dumps(result, indent=2)
         except Exception as e:
-            return f"Error retrieving research: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error retrieving research: {e}\n{traceback.format_exc()}")
 
     def formulate_design_space(
         mission_description: str,
@@ -320,7 +321,7 @@ def create_decomposition_tool_executors(
             }
             return json.dumps(result, indent=2)
         except Exception as e:
-            return f"Error formulating design space: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error formulating design space: {e}\n{traceback.format_exc()}")
 
     return {
         "decompose_mission": decompose_mission,

@@ -12,6 +12,8 @@ import traceback
 from datetime import datetime
 from typing import Any
 
+from embodied_ai_architect.llm.tool_errors import tool_error
+
 # Import from embodied-schemas
 try:
     from embodied_schemas import (
@@ -48,7 +50,7 @@ except ImportError:
 def _check_schemas_available() -> str | None:
     """Check if embodied-schemas is available."""
     if not HAS_SCHEMAS:
-        return (
+        return tool_error(
             "Error: embodied-schemas not installed or outdated. "
             "Install with: pip install -e ../embodied-schemas"
         )

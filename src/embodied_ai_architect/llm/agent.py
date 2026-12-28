@@ -7,6 +7,7 @@ reason about user requests and call tools to accomplish tasks.
 from typing import Any, Callable
 
 from .client import LLMClient, LLMResponse
+from .tool_errors import ToolFailure
 from .tools import get_tool_definitions, create_tool_executors
 
 SYSTEM_PROMPT = """\
@@ -48,7 +49,11 @@ vit_b_16, yolov8n, yolov8s, yolov8m
 Common hardware: H100-SXM5-80GB, A100-SXM4-80GB, Jetson-Orin-AGX, Jetson-Orin-Nano,
 TPU-v4, Coral-Edge-TPU, Hailo-8, TDA4VM
 
-Use list_available_hardware to see all options.
+Use list_available_hardware to see all options and their exact names. For a power mode,
+append it to the name, e.g. Jetson-Orin-AGX-64GB@15W.
+
+Precision: accelerators do not all run FP32. TPU-v4 takes BF16 or INT8, Hailo-8 INT8 or
+INT4, Coral-Edge-TPU INT8 only. Pass a precision the target supports.
 
 ## Communication Style
 
@@ -135,6 +140,12 @@ Example interactive design workflow:
 """
 
 
+TOOL_LIMIT_NOTE = (
+    "Tool-call limit for this turn reached. Answer now from the results above: give the "
+    "verdict and numbers you have, and say what is left to check."
+)
+
+
 class ArchitectAgent:
     """Interactive agent for Embodied AI architecture design.
 
@@ -157,7 +168,7 @@ class ArchitectAgent:
             max_iterations: Maximum tool-use iterations per turn
             verbose: Print detailed execution info
         """
-        self.llm = llm or LLMClient()
+        self.llm = llm or LLMClient(label="chat")
         self.tools = tools or create_tool_executors()
         self.tool_definitions = get_tool_definitions()
         self.max_iterations = max_iterations
@@ -188,6 +199,7 @@ class ArchitectAgent:
         on_tool_start: Callable[[str, dict], None] | None = None,
         on_tool_end: Callable[[str, str], None] | None = None,
         on_thinking: Callable[[str], None] | None = None,
+        on_text: Callable[[str], None] | None = None,
     ) -> str:
         """Process user input and return response.
 
@@ -197,11 +209,16 @@ class ArchitectAgent:
         3. Send tool results back to LLM
         4. Repeat until LLM produces final response
 
+        After `max_iterations` rounds of tool calls, one more request is sent with
+        tool_choice "none", so the model answers from the results it has instead of
+        the turn ending on tool results.
+
         Args:
             user_input: User's message
             on_tool_start: Callback when tool execution starts (name, args)
             on_tool_end: Callback when tool execution ends (name, result)
             on_thinking: Callback for LLM's intermediate thoughts
+            on_text: If given, responses are streamed and each text delta is passed to it
 
         Returns:
             Final response text from the LLM
@@ -209,25 +226,31 @@ class ArchitectAgent:
         # Add user message
         self.messages.append({"role": "user", "content": user_input})
 
-        iterations = 0
-        while iterations < self.max_iterations:
-            iterations += 1
+        # Fixed for the whole conversation: a changed system prompt or tool list would
+        # miss the prompt cache and fail the history check on the thinking sent back.
+        system = SYSTEM_PROMPT
+        if self._platform_context_prompt:
+            system = system + "\n\n" + self._platform_context_prompt
 
-            # Get LLM response — inject platform context if available
-            system = SYSTEM_PROMPT
-            if self._platform_context_prompt:
-                system = system + "\n\n" + self._platform_context_prompt
+        for iteration in range(self.max_iterations + 1):
+            closing = iteration == self.max_iterations
+            kwargs: dict[str, Any] = {"cache": True}
+            if closing:
+                kwargs["tool_choice"] = {"type": "none"}
+            if on_text is not None:
+                kwargs["on_text"] = on_text
             response = self.llm.chat(
                 messages=self.messages,
                 tools=self.tool_definitions,
                 system=system,
+                **kwargs,
             )
 
             # If there's text and we're thinking, emit it
             if response.text and on_thinking and response.has_tool_calls:
                 on_thinking(response.text)
 
-            if response.has_tool_calls:
+            if response.has_tool_calls and not closing:
                 # Add assistant message with tool use
                 self.messages.append(
                     {
@@ -237,23 +260,27 @@ class ArchitectAgent:
                 )
 
                 # Execute each tool and collect results
-                tool_results = []
+                tool_results: list[dict[str, Any]] = []
                 for tool_call in response.tool_calls:
                     if on_tool_start:
                         on_tool_start(tool_call.name, tool_call.args)
 
-                    result = self._execute_tool(tool_call.name, tool_call.args)
+                    result, is_error = self._run_tool(tool_call.name, tool_call.args)
 
                     if on_tool_end:
                         on_tool_end(tool_call.name, result)
 
-                    tool_results.append(
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": tool_call.id,
-                            "content": result,
-                        }
-                    )
+                    block: dict[str, Any] = {
+                        "type": "tool_result",
+                        "tool_use_id": tool_call.id,
+                        "content": result,
+                    }
+                    if is_error:
+                        block["is_error"] = True
+                    tool_results.append(block)
+
+                if iteration == self.max_iterations - 1:
+                    tool_results.append({"type": "text", "text": TOOL_LIMIT_NOTE})
 
                 # Add tool results
                 self.messages.append(
@@ -262,43 +289,38 @@ class ArchitectAgent:
                         "content": tool_results,
                     }
                 )
-            else:
-                # No tool calls - we have the final response. A refusal is not
-                # replayed: the next user turn starts from the history before it.
-                if response.stop_reason != "refusal":
-                    self.messages.append(
-                        {
-                            "role": "assistant",
-                            "content": response.content or response.text,
-                        }
-                    )
-                return response.text
+                continue
 
-        # Hit max iterations
-        return (
-            "I've reached the maximum number of tool calls for this turn. "
-            "Please let me know if you'd like me to continue."
-        )
+            # No tool calls - we have the final response. A refusal is not replayed: the
+            # next user turn starts from the history before it. Neither is a closing reply
+            # that still holds tool calls, which would have no results to follow them.
+            if response.stop_reason != "refusal" and not response.has_tool_calls:
+                self.messages.append(
+                    {
+                        "role": "assistant",
+                        "content": response.content or response.text,
+                    }
+                )
+            return response.text
 
-    def _execute_tool(self, name: str, args: dict[str, Any]) -> str:
-        """Execute a tool and return its result.
+        return response.text  # unreachable: the closing request always returns
 
-        Args:
-            name: Tool name
-            args: Tool arguments
-
-        Returns:
-            Tool result as string
-        """
+    def _run_tool(self, name: str, args: dict[str, Any]) -> tuple[str, bool]:
+        """Execute a tool. Returns (result text, is_error)."""
         if name not in self.tools:
-            return f"Error: Unknown tool '{name}'"
+            return f"Error: Unknown tool '{name}'", True
 
         try:
             executor = self.tools[name]
             result = executor(**args)
-            return str(result)
+            # Executors report most failures by returning tool_error(...) text.
+            return str(result), isinstance(result, ToolFailure)
         except Exception as e:
-            return f"Error executing {name}: {str(e)}"
+            return f"Error executing {name}: {str(e)}", True
+
+    def _execute_tool(self, name: str, args: dict[str, Any]) -> str:
+        """Execute a tool and return its result text (errors as text)."""
+        return self._run_tool(name, args)[0]
 
     def _format_tool_use_content(self, response: LLMResponse) -> list[dict[str, Any]]:
         """Format response content including tool use blocks.

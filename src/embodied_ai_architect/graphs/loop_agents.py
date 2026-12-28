@@ -106,7 +106,7 @@ class ReasoningAgent(ABC):
             return self._llm_client
         from embodied_ai_architect.llm.client import LLMClient  # lazy: optional dep
 
-        self._llm_client = LLMClient()
+        self._llm_client = LLMClient(label="critic")
         return self._llm_client
 
 

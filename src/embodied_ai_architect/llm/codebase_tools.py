@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from embodied_ai_architect.codebase.converter import CodebaseConverter
 from embodied_ai_architect.codebase.scanner import CodebaseScanner
+from embodied_ai_architect.llm.tool_errors import tool_error
 
 
 def get_codebase_tool_definitions() -> list[dict[str, Any]]:
@@ -154,7 +155,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
             result = scanner.scan(path)
             return json.dumps(result.model_dump(), indent=2, default=str)
         except Exception as e:
-            return f"Error scanning project: {str(e)}\n{traceback.format_exc()}"
+            return tool_error(f"Error scanning project: {str(e)}\n{traceback.format_exc()}")
 
     def analyze_codebase(project_path: str) -> str:
         """Execute full LLM codebase analysis."""
@@ -172,7 +173,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
             scan_result = scanner.scan(path)
 
             # Analyze
-            llm = LLMClient()
+            llm = LLMClient(label="codebase")
             analyzer = CodeAnalyzer(llm)
             analysis = analyzer.analyze(scan_result, path)
 
@@ -190,7 +191,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
                 }
             )
         except Exception as e:
-            return f"Error analyzing codebase: {str(e)}\n{traceback.format_exc()}"
+            return tool_error(f"Error analyzing codebase: {str(e)}\n{traceback.format_exc()}")
 
     def assess_codebase_on_hardware(
         project_path: str,
@@ -214,7 +215,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
                 from embodied_ai_architect.llm.client import LLMClient
                 from embodied_ai_architect.codebase.analyzer import CodeAnalyzer
 
-                llm = LLMClient()
+                llm = LLMClient(label="codebase")
                 analyzer = CodeAnalyzer(llm)
                 analysis = analyzer.analyze(scan_result, path)
             except (ImportError, Exception):
@@ -272,7 +273,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
 
             return json.dumps(output, indent=2, default=str)
         except Exception as e:
-            return f"Error: {str(e)}\n{traceback.format_exc()}"
+            return tool_error(f"Error: {str(e)}\n{traceback.format_exc()}")
 
     def design_from_codebase(
         project_path: str,
@@ -296,7 +297,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
             # Scan + analyze
             scanner = CodebaseScanner()
             scan_result = scanner.scan(path)
-            llm = LLMClient()
+            llm = LLMClient(label="codebase")
             analyzer = CodeAnalyzer(llm)
             analysis = analyzer.analyze(scan_result, path)
 
@@ -348,7 +349,7 @@ def create_codebase_tool_executors() -> dict[str, Callable]:
                 default=str,
             )
         except Exception as e:
-            return f"Error: {str(e)}\n{traceback.format_exc()}"
+            return tool_error(f"Error: {str(e)}\n{traceback.format_exc()}")
 
     return {
         "scan_project": scan_project,

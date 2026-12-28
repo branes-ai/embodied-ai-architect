@@ -461,7 +461,7 @@ def _reason_with_llm(state: DesignState) -> dict:
     from embodied_ai_architect.research.library import ResearchLibrary
     import re
 
-    client = LLMClient()
+    client = LLMClient(label="reason")
     library = ResearchLibrary()
 
     # Retrieve relevant research for the analysis

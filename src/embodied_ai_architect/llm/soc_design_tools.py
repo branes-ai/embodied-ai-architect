@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import traceback
 from typing import Any, Callable
+from embodied_ai_architect.llm.tool_errors import tool_error
 
 # Module-level session state for interactive design
 _active_runner = None
@@ -291,7 +292,7 @@ def create_soc_design_tool_executors() -> dict[str, Callable]:
             # Create LLM client for dynamic planning
             from embodied_ai_architect.llm.client import LLMClient
 
-            llm = LLMClient()
+            llm = LLMClient(label="design_soc")
 
             runner = SoCDesignRunner(
                 llm=llm,
@@ -314,7 +315,7 @@ def create_soc_design_tool_executors() -> dict[str, Callable]:
             return _format_status_response(status, state)
 
         except Exception as e:
-            return f"Error starting design session: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error starting design session: {e}\n{traceback.format_exc()}")
 
     def review_plan(
         decision: str,
@@ -328,10 +329,10 @@ def create_soc_design_tool_executors() -> dict[str, Callable]:
         global _active_runner, _active_status, _active_state
 
         if _active_runner is None:
-            return "Error: No active design session. Call design_soc first."
+            return tool_error("Error: No active design session. Call design_soc first.")
 
         if _active_status != "review_plan":
-            return f"Error: Session is in '{_active_status}' state, not 'review_plan'."
+            return tool_error(f"Error: Session is in '{_active_status}' state, not 'review_plan'.")
 
         try:
             review_input = {
@@ -350,7 +351,7 @@ def create_soc_design_tool_executors() -> dict[str, Callable]:
             return _format_status_response(status, state)
 
         except Exception as e:
-            return f"Error during plan review: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error during plan review: {e}\n{traceback.format_exc()}")
 
     def steer_optimization(
         decision: str,
@@ -364,10 +365,12 @@ def create_soc_design_tool_executors() -> dict[str, Callable]:
         global _active_runner, _active_status, _active_state
 
         if _active_runner is None:
-            return "Error: No active design session. Call design_soc first."
+            return tool_error("Error: No active design session. Call design_soc first.")
 
         if _active_status != "review_optimization":
-            return f"Error: Session is in '{_active_status}' state, " "not 'review_optimization'."
+            return tool_error(
+                f"Error: Session is in '{_active_status}' state, " "not 'review_optimization'."
+            )
 
         try:
             steering_input = {
@@ -386,12 +389,12 @@ def create_soc_design_tool_executors() -> dict[str, Callable]:
             return _format_status_response(status, state)
 
         except Exception as e:
-            return f"Error during optimization steering: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error during optimization steering: {e}\n{traceback.format_exc()}")
 
     def show_optimization_status() -> str:
         """Show current optimization state (read-only)."""
         if not _active_state:
-            return "Error: No active design session."
+            return tool_error("Error: No active design session.")
 
         snapshot = _active_state.get("optimization_review_snapshot", {})
         if not snapshot:
@@ -411,7 +414,7 @@ def create_soc_design_tool_executors() -> dict[str, Callable]:
     def show_plan() -> str:
         """Show current task graph plan (read-only)."""
         if not _active_state:
-            return "Error: No active design session."
+            return tool_error("Error: No active design session.")
 
         snapshot = _active_state.get("review_snapshot", {})
         if not snapshot:
@@ -471,7 +474,7 @@ def create_soc_design_tool_executors() -> dict[str, Callable]:
             return rendered
 
         except Exception as e:
-            return f"Error qualifying goal: {e}\n{traceback.format_exc()}"
+            return tool_error(f"Error qualifying goal: {e}\n{traceback.format_exc()}")
 
     return {
         "design_soc": design_soc,

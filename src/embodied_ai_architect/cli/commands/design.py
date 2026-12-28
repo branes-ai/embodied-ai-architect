@@ -650,7 +650,7 @@ def design_plan(
 
         from embodied_ai_architect.llm.client import LLMClient
 
-        llm = LLMClient()
+        llm = LLMClient(label="planner")
 
         # PlannerNode auto-enriches from state["platform_context"]
         planner = PlannerNode(llm=llm)

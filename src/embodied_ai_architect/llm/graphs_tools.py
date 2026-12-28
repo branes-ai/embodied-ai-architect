@@ -16,6 +16,7 @@ Verdict-first tools:
 import json
 import traceback
 from typing import Any
+from embodied_ai_architect.llm.tool_errors import tool_error
 
 # Optional import - graphs may not be installed
 try:
@@ -498,7 +499,7 @@ def get_graphs_tool_definitions() -> list[dict[str, Any]]:
 def _check_graphs_available() -> str | None:
     """Check if graphs package is available."""
     if not HAS_GRAPHS:
-        return (
+        return tool_error(
             "Error: graphs package not installed. "
             "Install from: /home/stillwater/dev/branes/clones/graphs"
         )
@@ -601,7 +602,7 @@ def analyze_model_detailed(
         return json.dumps(output, indent=2)
 
     except Exception as e:
-        return (
+        return tool_error(
             f"Error analyzing {model_name} on {hardware_name}: {str(e)}\n{traceback.format_exc()}"
         )
 
@@ -701,7 +702,7 @@ def compare_hardware_targets(
         return json.dumps(output, indent=2)
 
     except Exception as e:
-        return f"Error comparing hardware: {str(e)}\n{traceback.format_exc()}"
+        return tool_error(f"Error comparing hardware: {str(e)}\n{traceback.format_exc()}")
 
 
 def identify_bottleneck(
@@ -790,7 +791,7 @@ def identify_bottleneck(
         return json.dumps(output, indent=2)
 
     except Exception as e:
-        return f"Error analyzing bottleneck: {str(e)}\n{traceback.format_exc()}"
+        return tool_error(f"Error analyzing bottleneck: {str(e)}\n{traceback.format_exc()}")
 
 
 def _interpret_bottleneck(bottleneck_type: "BottleneckType", roofline) -> str:
@@ -940,7 +941,7 @@ def estimate_power_consumption(
         return json.dumps(output, indent=2)
 
     except Exception as e:
-        return f"Error estimating power: {str(e)}\n{traceback.format_exc()}"
+        return tool_error(f"Error estimating power: {str(e)}\n{traceback.format_exc()}")
 
 
 # =============================================================================
@@ -951,7 +952,7 @@ def estimate_power_consumption(
 def _check_pydantic_available() -> str | None:
     """Check if Pydantic adapters are available."""
     if not HAS_PYDANTIC:
-        return (
+        return tool_error(
             "Error: embodied-schemas or graphs[schemas] not installed. "
             "Install with: pip install embodied-schemas"
         )
