@@ -139,11 +139,16 @@ def run_loop_traced(
         state.update(upd)
         issues = open_issues(state)
         issue_lines = [f"{i.metric.value}: {i.summary} [{i.severity.value}]" for i in issues]
+        source = upd.get("critic_source", "heuristic")
+        reason = upd.get("analysis", "") or "(no analysis)"
+        if source == "heuristic_fallback":
+            reason = f"LLM critic failed ({upd.get('critic_fallback_reason', '')}); {reason}"
         record(
             "critic",
-            f"{len(issues)} open issue(s), converged={upd.get('converged')}",
-            upd.get("analysis", "") or "(no analysis)",
+            f"{len(issues)} open issue(s), converged={upd.get('converged')}, critic={source}",
+            reason,
             issues=issue_lines,
+            source=source,
         )
 
         if steer is not None:

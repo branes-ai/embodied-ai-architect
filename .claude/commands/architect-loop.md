@@ -10,15 +10,21 @@ user, and steer it when domain knowledge is needed.
 .venv/bin/branes session iterate --latest          # or: iterate <session_id> -n <N>
 ```
 
+Add `--use-llm` to make Claude the critic. It calls the Anthropic API, so needs
+`ANTHROPIC_API_KEY` and costs money per iteration; use it when the user asks for it.
+Without the flag the critic is rule-based.
+
 This runs the unified loop over the persisted `DesignState`:
 
 - the **critic** + **specialist agents** file typed `DesignIssue`s for the bottlenecks
-  (with research-grounded rationale when an LLM key is set),
+  (with research-grounded rationale when run with `--use-llm`),
 - the **optimizer** applies concrete `DesignDelta` edits and re-runs the MOO engine
   over the 17-variable joint design space,
 - **evaluate** re-scores the design via the same `ppa_assessor` the pipeline uses,
 - the mutated state is **saved**, and the command prints the full reasoning trace —
-  what each agent decided and *why*, step by step.
+  what each agent decided and *why*, step by step. Each critic step shows
+  `critic=llm`, `critic=heuristic`, or `critic=heuristic_fallback` (the LLM call
+  failed; the reason is in that step). Report a fallback to the user.
 
 If there is no session, tell the user:
 ```
