@@ -59,3 +59,58 @@
   with `is_error`, there is no prompt caching or usage tracking, and the chat loop
   does not record refusals in its history.
 - The CodeRabbit CLI is not installed here, so no local review ran before a push.
+
+## Harness gaps (PRs #256, #257)
+
+The harness doc listed 11 gaps. #253 had already fixed the critic flag. Of the other
+ten, nine are fixed and one was declined.
+
+- **#256, the chat loop:**
+  - Automatic prompt caching, on for the agent only. A one-off call would pay
+    the cache write for nothing.
+  - `is_error` on failed tool results.
+  - A closing reply at the turn limit. It uses `tool_choice: none`, because
+    removing the tools would 400 while history holds `tool_use` blocks.
+  - Streaming in `branes chat`.
+  - Usage per call-site label.
+  - Sanitizing the content after a mid-stream fallback.
+  - Precision and power-mode notes in the system prompt. The listed hardware
+    names were all valid.
+  - CodeRabbit raised two findings, both valid:
+    - Executors return most failures as text, so a `ToolFailure` string subclass
+      now marks them. A follow-up caught the multi-line returns too.
+    - Usage now sums `usage.iterations`, so declined fallback attempts are
+      counted.
+- **#257, the JSON nodes:**
+  - Structured-output schemas for the critic, the planner and the analyzer.
+  - The planner falls back to `DEFAULT_PLAN`.
+  - The stale "DRAFT" docstrings are rewritten.
+  - The critic's per-kind `change` payload has open-ended keys, so its schema
+    uses one flat object, and `_normalize_change` maps it back.
+  - CodeRabbit raised two findings, both valid: keep a null relaxation `to`, and
+    make the analyzer test require all three schemas.
+  - `supports_structured_outputs()` checks the class, because `hasattr` on a
+    bare `MagicMock` is always true.
+- **Declined: running tools in parallel.**
+  - The slow tools trace models with `torch._dynamo`, which isn't thread-safe.
+    Thread safety was not tested here.
+  - The 84 s hardware listing is graphs' uncached YAML parsing, so graphs#467 is
+    the fix for that.
+- **Process:**
+  - #257 was built in a separate worktree while #256's suite ran. It then
+    needed a merge of `main`, because #256 was squash-merged.
+  - CodeRabbit hit its hourly limit once. The included review was due in 23
+    minutes, so it was used instead of the $2 on-demand one.
+
+### Open
+
+- Live check after the merge (`claude-sonnet-5-6`, about $0.08): each of the five
+  schemas went through its real node once, and the API accepted all five the first
+  time.
+  - The critic answered with `source=llm` and four deltas that passed their payload
+    checks.
+  - The planner returned a 7-task plan, with no fallback.
+  - The analyzer found 4 kernels in the `cpp_drone` fixture.
+  - None of the calls was cached, as expected for one-off calls.
+- The legacy `reason_node`, the research decomposer and the SoC architect node
+  still parse JSON from text.
