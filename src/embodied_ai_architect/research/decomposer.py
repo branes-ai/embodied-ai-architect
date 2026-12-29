@@ -99,6 +99,103 @@ Respond with a JSON object matching this schema:
 """
 
 
+_STR = {"type": "string"}
+_NULLABLE_STR = {"type": ["string", "null"]}
+_NULLABLE_NUM = {"type": ["number", "null"]}
+
+
+def _closed(properties: dict[str, Any]) -> dict[str, Any]:
+    """An object schema that requires every property and allows no others."""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+# Structured-output schema for the decomposition (LLMClient.chat_json), the format
+# DECOMPOSITION_SYSTEM_PROMPT describes. Every property is required, with null where a
+# value can be absent; `_drop_nulls` removes those nulls so the models' defaults apply.
+DECOMPOSITION_SCHEMA: dict[str, Any] = _closed(
+    {
+        "platform": _STR,
+        "mission_type": _STR,
+        "environment": _STR,
+        "sub_capabilities": {
+            "type": "array",
+            "items": _closed(
+                {
+                    "name": _STR,
+                    "description": _STR,
+                    "required": {"type": "boolean"},
+                    "latency_budget_ms": _NULLABLE_NUM,
+                    "accuracy_requirement": _NULLABLE_STR,
+                    "rate_hz": _NULLABLE_NUM,
+                    "depends_on": {"type": "array", "items": _STR},
+                }
+            ),
+        },
+        "operators": {
+            "type": "array",
+            "items": _closed(
+                {
+                    "name": _STR,
+                    "operator_type": {"type": "string", "enum": [t.value for t in OperatorType]},
+                    "model_family": _NULLABLE_STR,
+                    "model_variant": _NULLABLE_STR,
+                    "estimated_gflops": _NULLABLE_NUM,
+                    "latency_budget_ms": _NULLABLE_NUM,
+                    "rate_hz": _NULLABLE_NUM,
+                    "input_resolution": _NULLABLE_STR,
+                    "quantization": _NULLABLE_STR,
+                    "capability": _NULLABLE_STR,
+                    "notes": _STR,
+                }
+            ),
+        },
+        "edges": {
+            "type": "array",
+            "items": _closed({"source": _STR, "target": _STR, "data_type": _STR}),
+        },
+        "constraints": {
+            "type": "array",
+            "items": _closed(
+                {
+                    "name": _STR,
+                    "value": {"type": "number"},
+                    "constraint_type": {"type": "string", "enum": ["upper", "lower"]},
+                    "unit": _STR,
+                }
+            ),
+        },
+        "total_latency_budget_ms": _NULLABLE_NUM,
+        "total_estimated_gflops": _NULLABLE_NUM,
+        "workload_type": {
+            "type": "string",
+            "enum": ["detection", "classification", "segmentation"],
+        },
+        "quantization_dtype": {"type": "string", "enum": ["fp32", "fp16", "int8", "int4"]},
+        "rationale": _STR,
+    }
+)
+
+
+def _drop_nulls(data: dict[str, Any]) -> dict[str, Any]:
+    """Remove null values from `data` and from the objects in its lists, one level down."""
+    out: dict[str, Any] = {}
+    for key, value in data.items():
+        if value is None:
+            continue
+        if isinstance(value, list):
+            value = [
+                {k: v for k, v in item.items() if v is not None} if isinstance(item, dict) else item
+                for item in value
+            ]
+        out[key] = value
+    return out
+
+
 class MissionDecomposer:
     """Decomposes natural-language mission descriptions into MissionPlans.
 
@@ -237,17 +334,28 @@ class MissionDecomposer:
 
 Respond with JSON only, no markdown fences."""
 
+        from embodied_ai_architect.llm.client import supports_structured_outputs
+
+        messages = [{"role": "user", "content": prompt}]
         try:
-            response = self.llm_client.chat(
-                messages=[{"role": "user", "content": prompt}],
-                system=DECOMPOSITION_SYSTEM_PROMPT,
-            )
-            # Parse the JSON response
-            text = response.text if hasattr(response, "text") else str(response)
-            # Strip markdown code fences if present
-            text = re.sub(r"```json\s*", "", text)
-            text = re.sub(r"```\s*$", "", text)
-            data = json.loads(text)
+            if supports_structured_outputs(self.llm_client):
+                # Structured outputs: the API holds the reply to DECOMPOSITION_SCHEMA.
+                data = _drop_nulls(
+                    self.llm_client.chat_json(
+                        messages, DECOMPOSITION_SCHEMA, system=DECOMPOSITION_SYSTEM_PROMPT
+                    )
+                )
+            else:
+                response = self.llm_client.chat(
+                    messages=messages,
+                    system=DECOMPOSITION_SYSTEM_PROMPT,
+                )
+                # Parse the JSON response
+                text = response.text if hasattr(response, "text") else str(response)
+                # Strip markdown code fences if present
+                text = re.sub(r"```json\s*", "", text)
+                text = re.sub(r"```\s*$", "", text)
+                data = json.loads(text)
             return self._parse_llm_response(data, description, doc_paths)
         except Exception as e:
             logger.warning("LLM decomposition failed, falling back to heuristic: %s", e)

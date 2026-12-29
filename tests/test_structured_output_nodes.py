@@ -1,5 +1,6 @@
-"""The JSON-producing LLM nodes on structured outputs: the critic, the planner and the
-codebase analyzer. Each uses LLMClient.chat_json when the client has it, falls back as
+"""The JSON-producing LLM nodes on structured outputs: the critic, the planner, the
+codebase analyzer, the optimization loop's reason node, the mission decomposer and the
+pipeline architect node. Each uses LLMClient.chat_json when the client has it, falls back as
 before when it fails, and keeps the text-parsing path for clients without it.
 """
 
@@ -16,6 +17,8 @@ from embodied_ai_architect.codebase.analyzer import (
     CodeAnalyzer,
 )
 from embodied_ai_architect.graphs.design_state import DeltaKind, MetricAxis
+from embodied_ai_architect.graphs.nodes.architect import SUGGESTIONS_SCHEMA
+from embodied_ai_architect.graphs.optimization_loop import REASONING_SCHEMA
 from embodied_ai_architect.graphs.loop_agents import (
     CRITIC_VERDICT_SCHEMA,
     Critic,
@@ -28,6 +31,7 @@ from embodied_ai_architect.graphs.planner import (
 )
 from embodied_ai_architect.graphs.soc_state import DesignConstraints, create_initial_soc_state
 from embodied_ai_architect.llm.client import LLMOutputError, supports_structured_outputs
+from embodied_ai_architect.research.decomposer import DECOMPOSITION_SCHEMA
 
 SCHEMAS = {
     "critic": CRITIC_VERDICT_SCHEMA,
@@ -35,6 +39,9 @@ SCHEMAS = {
     "build": BUILD_CONFIG_SCHEMA,
     "entry": ENTRY_POINTS_SCHEMA,
     "kernels": KERNELS_SCHEMA,
+    "reasoning": REASONING_SCHEMA,
+    "decomposition": DECOMPOSITION_SCHEMA,
+    "suggestions": SUGGESTIONS_SCHEMA,
 }
 
 
@@ -87,6 +94,31 @@ def test_schema_avoids_unsupported_keywords(name):
     text = repr(SCHEMAS[name])
     for word in ("oneOf", "'not'", "minimum", "maximum", "nullable", "minLength"):
         assert word not in text
+
+
+def _typed_enums(node: Any):
+    if isinstance(node, dict):
+        if "enum" in node and "type" in node:
+            yield node
+        for v in node.values():
+            yield from _typed_enums(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _typed_enums(v)
+
+
+_JSON_TYPE = {str: "string", bool: "boolean", int: "integer", float: "number", type(None): "null"}
+
+
+@pytest.mark.parametrize("name", sorted(SCHEMAS))
+def test_schema_enum_values_match_their_type(name):
+    # The API rejects an enum value whose type is not the declared one: a null in the enum
+    # of a ["string", "null"] type is refused (400), so a nullable enum uses anyOf.
+    for node in _typed_enums(SCHEMAS[name]):
+        declared = node["type"] if isinstance(node["type"], list) else [node["type"]]
+        for value in node["enum"]:
+            assert _JSON_TYPE[type(value)] in declared, (name, value, declared)
+            assert value is not None, (name, "null in an enum; use anyOf")
 
 
 def test_capability_check_ignores_bare_mocks():
