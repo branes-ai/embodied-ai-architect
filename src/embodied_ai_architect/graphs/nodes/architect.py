@@ -56,6 +56,73 @@ Respond with JSON containing optimization suggestions:
 }
 """
 
+# Structured-output schema for the architect's suggestions (LLMClient.chat_json).
+# Structured outputs need closed objects, so operator_configs is a list of
+# (operator, key, value) settings here; `_suggestions_from_schema` turns it back into the
+# per-operator maps apply_suggestions reads.
+SUGGESTIONS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "reasoning": {"type": "string"},
+        "changes": {
+            "type": "object",
+            "properties": {
+                # anyOf, since the API refuses null in an enum of a ["string", "null"] type
+                "yolo_variant": {
+                    "anyOf": [
+                        {"type": "string", "enum": ["n", "s", "m", "l", "x"]},
+                        {"type": "null"},
+                    ]
+                },
+                "skip_stages": {"type": "array", "items": {"type": "string"}},
+                "operator_configs": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "operator": {"type": "string"},
+                            "key": {"type": "string"},
+                            # a scalar, or numbers such as preprocess output_size [w, h]
+                            "value": {
+                                "anyOf": [
+                                    {"type": ["string", "number", "boolean"]},
+                                    {"type": "array", "items": {"type": "number"}},
+                                ]
+                            },
+                        },
+                        "required": ["operator", "key", "value"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": ["yolo_variant", "skip_stages", "operator_configs"],
+            "additionalProperties": False,
+        },
+    },
+    "required": ["reasoning", "changes"],
+    "additionalProperties": False,
+}
+
+
+def _suggestions_from_schema(data: dict[str, Any]) -> dict[str, Any]:
+    """Turn a SUGGESTIONS_SCHEMA reply into the text format's shape.
+
+    A null yolo_variant and empty lists are left out, and the operator settings become
+    one config map per operator.
+    """
+    raw = data.get("changes") or {}
+    changes: dict[str, Any] = {}
+    if raw.get("yolo_variant"):
+        changes["yolo_variant"] = raw["yolo_variant"]
+    if raw.get("skip_stages"):
+        changes["skip_stages"] = list(raw["skip_stages"])
+    configs: dict[str, dict[str, Any]] = {}
+    for item in raw.get("operator_configs") or []:
+        configs.setdefault(item["operator"], {})[item["key"]] = item["value"]
+    if configs:
+        changes["operator_configs"] = configs
+    return {"reasoning": data.get("reasoning", ""), "changes": changes}
+
 
 def format_optimization_request(state: EmbodiedPipelineState) -> str:
     """Format pipeline state into optimization request for LLM."""
@@ -161,6 +228,19 @@ def create_architect_node(
         Node function for LangGraph
     """
 
+    def _finish(state: EmbodiedPipelineState, suggestions: dict[str, Any]) -> dict:
+        # Apply suggestions if auto_optimize is enabled
+        if auto_optimize:
+            updates = apply_suggestions(state, suggestions)
+            updates["_architect_reasoning"] = suggestions.get("reasoning", "")
+            updates["next_stage"] = state.get("next_stage", PipelineStage.COMPLETE.value)
+            return updates
+        # Just log suggestions without applying
+        return {
+            "next_stage": state.get("next_stage", PipelineStage.COMPLETE.value),
+            "_architect_suggestions": suggestions,
+        }
+
     def architect_node(state: EmbodiedPipelineState) -> dict:
         # Pass-through if disabled or no client
         if not enabled or llm_client is None:
@@ -173,7 +253,21 @@ def create_architect_node(
         # Format request for LLM
         request = format_optimization_request(state)
 
+        from embodied_ai_architect.llm.client import supports_structured_outputs
+
         try:
+            if supports_structured_outputs(llm_client):
+                # Structured outputs: the API holds the reply to SUGGESTIONS_SCHEMA, so
+                # there is no text to parse. A refusal or failed match raises, below.
+                suggestions = _suggestions_from_schema(
+                    llm_client.chat_json(
+                        [{"role": "user", "content": request}],
+                        SUGGESTIONS_SCHEMA,
+                        system=ARCHITECT_SYSTEM_PROMPT,
+                    )
+                )
+                return _finish(state, suggestions)
+
             # Call LLM for suggestions
             response = llm_client.chat(
                 messages=[
@@ -205,18 +299,7 @@ def create_architect_node(
                     "_architect_error": f"Could not parse LLM response: {content[:200]}",
                 }
 
-            # Apply suggestions if auto_optimize is enabled
-            if auto_optimize:
-                updates = apply_suggestions(state, suggestions)
-                updates["_architect_reasoning"] = suggestions.get("reasoning", "")
-                updates["next_stage"] = state.get("next_stage", PipelineStage.COMPLETE.value)
-                return updates
-            else:
-                # Just log suggestions without applying
-                return {
-                    "next_stage": state.get("next_stage", PipelineStage.COMPLETE.value),
-                    "_architect_suggestions": suggestions,
-                }
+            return _finish(state, suggestions)
 
         except Exception as e:
             # LLM call failed - continue without optimization

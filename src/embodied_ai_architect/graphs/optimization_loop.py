@@ -92,6 +92,101 @@ Respond with JSON:
 }
 """
 
+_NAMED_VALUES = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "value": {"type": "number"}},
+        "required": ["name", "value"],
+        "additionalProperties": False,
+    },
+}
+
+# Structured-output schema for the reason node (LLMClient.chat_json). Structured outputs
+# need closed objects, so the name-to-value maps of the text format are lists here, and
+# the selected design is an index into the Pareto designs in the prompt;
+# `_reasoning_from_schema` turns the reply back into the text format's shape.
+REASONING_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "decision": {"type": "string", "enum": ["recommend", "iterate"]},
+        "analysis": {"type": "string"},
+        "selected_design_index": {
+            "type": ["integer", "null"],
+            "description": (
+                "0-based index of the recommended design in the Top 5 Pareto-optimal "
+                "designs of the prompt; null to take the knee point"
+            ),
+        },
+        "refinements": {
+            "type": "object",
+            "description": "Search-space changes for the next iteration; empty to recommend",
+            "properties": {
+                "tighten_constraints": _NAMED_VALUES,
+                "loosen_constraints": _NAMED_VALUES,
+                "narrow_variables": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "lower": {"type": "number"},
+                            "upper": {"type": "number"},
+                        },
+                        "required": ["name", "lower", "upper"],
+                        "additionalProperties": False,
+                    },
+                },
+                "reason": {"type": ["string", "null"]},
+            },
+            "required": ["tighten_constraints", "loosen_constraints", "narrow_variables", "reason"],
+            "additionalProperties": False,
+        },
+        "research_citations": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": [
+        "decision",
+        "analysis",
+        "selected_design_index",
+        "refinements",
+        "research_citations",
+    ],
+    "additionalProperties": False,
+}
+
+
+def _reasoning_from_schema(data: dict, shown: list[dict]) -> dict:
+    """Turn a REASONING_SCHEMA reply into the text format's shape.
+
+    The lists become name-to-value maps, empty ones are left out, and
+    selected_design_index becomes the design it names among `shown` (None when it is
+    null or out of range).
+    """
+    ref = data.get("refinements") or {}
+    refinements: dict[str, Any] = {}
+    for key in ("tighten_constraints", "loosen_constraints"):
+        items = {i["name"]: i["value"] for i in ref.get(key) or []}
+        if items:
+            refinements[key] = items
+    narrow = {
+        i["name"]: {"lower": i["lower"], "upper": i["upper"]}
+        for i in ref.get("narrow_variables") or []
+    }
+    if narrow:
+        refinements["narrow_variables"] = narrow
+    if ref.get("reason"):
+        refinements["reason"] = ref["reason"]
+
+    index = data.get("selected_design_index")
+    selected = shown[index] if isinstance(index, int) and 0 <= index < len(shown) else None
+    return {
+        "decision": data.get("decision"),
+        "analysis": data.get("analysis", ""),
+        "selected_design": selected,
+        "refinements": refinements,
+        "research_citations": data.get("research_citations", []),
+    }
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -457,9 +552,10 @@ def reason_node(state: DesignState) -> dict:
 
 def _reason_with_llm(state: DesignState) -> dict:
     """Use Claude to reason over the Pareto front."""
-    from embodied_ai_architect.llm.client import LLMClient
-    from embodied_ai_architect.research.library import ResearchLibrary
     import re
+
+    from embodied_ai_architect.llm.client import LLMClient, supports_structured_outputs
+    from embodied_ai_architect.research.library import ResearchLibrary
 
     client = LLMClient(label="reason")
     library = ResearchLibrary()
@@ -473,7 +569,8 @@ def _reason_with_llm(state: DesignState) -> dict:
     research_context = library.build_context_block(docs, max_tokens=4000)
 
     # Build the analysis prompt
-    pareto_summary = json.dumps(state.get("pareto_front", [])[:5], indent=2, default=str)
+    shown = state.get("pareto_front", [])[:5]
+    pareto_summary = json.dumps(shown, indent=2, default=str)
     moo_context_block = _build_moo_context_block(state)
     prompt = f"""Analyze these optimization results for the mission:
 "{state.get('mission_description', '')}"
@@ -493,15 +590,17 @@ Decide: RECOMMEND the best design or ITERATE with refinements.
 Use the MOO Search Evidence above (sensitivity, convergence, atlas coverage)
 to justify your decision. Respond with JSON only."""
 
-    response = client.chat(
-        messages=[{"role": "user", "content": prompt}],
-        system=REASONING_SYSTEM_PROMPT,
-    )
-
-    text = response.text
-    text = re.sub(r"```json\s*", "", text)
-    text = re.sub(r"```\s*$", "", text)
-    data = json.loads(text)
+    messages = [{"role": "user", "content": prompt}]
+    if supports_structured_outputs(client):
+        # Structured outputs: the API holds the reply to REASONING_SCHEMA.
+        raw = client.chat_json(messages, REASONING_SCHEMA, system=REASONING_SYSTEM_PROMPT)
+        data = _reasoning_from_schema(raw, shown)
+    else:
+        response = client.chat(messages=messages, system=REASONING_SYSTEM_PROMPT)
+        text = response.text
+        text = re.sub(r"```json\s*", "", text)
+        text = re.sub(r"```\s*$", "", text)
+        data = json.loads(text)
 
     if data.get("decision") == "iterate":
         return {
