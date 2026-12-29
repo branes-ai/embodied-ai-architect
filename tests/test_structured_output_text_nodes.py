@@ -20,7 +20,6 @@ from embodied_ai_architect.graphs.optimization_loop import (
     _reasoning_from_schema,
     reason_node,
 )
-from embodied_ai_architect.llm.client import LLMOutputError
 from embodied_ai_architect.research.decomposer import (
     DECOMPOSITION_SCHEMA,
     MissionDecomposer,
@@ -140,7 +139,7 @@ def test_reason_node_recommends_the_indexed_design(monkeypatch):
 
 
 def test_reason_node_falls_back_when_structured_call_fails(monkeypatch, caplog):
-    _patch_client(monkeypatch, LLMOutputError("refusal"))
+    _patch_client(monkeypatch, llm_client_mod.LLMOutputError("refusal"))
     result = reason_node(_reason_state())
     assert "LLM reasoning failed" in caplog.text
     assert "should_iterate" in result
@@ -217,7 +216,7 @@ def test_decomposer_uses_structured_reply():
 
 
 def test_decomposer_falls_back_to_heuristic_on_error():
-    client = _JsonClient(LLMOutputError("refusal"))
+    client = _JsonClient(llm_client_mod.LLMOutputError("refusal"))
     plan = MissionDecomposer(llm_client=client)._decompose_with_llm("drone perception", "", [])
     assert plan.operator_graph.operators  # the heuristic plan
 
@@ -258,6 +257,17 @@ def test_suggestions_from_schema_groups_configs_per_operator():
     }
 
 
+def test_suggestions_keep_numeric_array_settings():
+    # preprocess output_size is a [w, h] pair (ImagePreprocessor takes a tuple)
+    out = _suggestions_from_schema(
+        _suggestions(configs=[("preprocess", "output_size", [320, 320])])
+    )
+    assert out["changes"]["operator_configs"] == {"preprocess": {"output_size": [320, 320]}}
+    value = SUGGESTIONS_SCHEMA["properties"]["changes"]["properties"]["operator_configs"]
+    value = value["items"]["properties"]["value"]
+    assert {"type": "array", "items": {"type": "number"}} in value["anyOf"]
+
+
 def test_architect_node_applies_structured_suggestions():
     client = _JsonClient(_suggestions("n", ["trajectory"], [("detect", "conf_threshold", 0.5)]))
     out = create_architect_node(client, enabled=True)(_over_budget_state())
@@ -272,7 +282,7 @@ def test_architect_node_applies_structured_suggestions():
 
 
 def test_architect_node_reports_a_failed_structured_call():
-    client = _JsonClient(LLMOutputError("refusal"))
+    client = _JsonClient(llm_client_mod.LLMOutputError("refusal"))
     out = create_architect_node(client, enabled=True)(_over_budget_state())
     assert "refusal" in out["_architect_error"]
     assert out["next_stage"] == "complete"

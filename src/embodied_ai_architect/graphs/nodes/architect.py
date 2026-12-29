@@ -82,7 +82,13 @@ SUGGESTIONS_SCHEMA: dict[str, Any] = {
                         "properties": {
                             "operator": {"type": "string"},
                             "key": {"type": "string"},
-                            "value": {"type": ["string", "number", "boolean"]},
+                            # a scalar, or numbers such as preprocess output_size [w, h]
+                            "value": {
+                                "anyOf": [
+                                    {"type": ["string", "number", "boolean"]},
+                                    {"type": "array", "items": {"type": "number"}},
+                                ]
+                            },
                         },
                         "required": ["operator", "key", "value"],
                         "additionalProperties": False,
